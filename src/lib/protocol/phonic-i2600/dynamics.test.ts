@@ -8,7 +8,6 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { formatHex } from "../hex.ts";
 import {
   AGC_GROUP,
   CHANNEL_INPUT_A,
@@ -24,28 +23,13 @@ import {
   SUB_FBK_SELECTOR,
   SUB_HARMONICS_FILTER,
   SUB_HARMONICS_SUBPARAM,
-  encodeClearFeedbackNotches,
-  encodeSetAgc,
-  encodeSetCompressor,
-  encodeSetCompressorMakeup,
-  encodeSetCrossover,
-  encodeSetCrossoverCellQ,
-  encodeSetEqBypass,
-  encodeSetFeedbackEliminator,
-  encodeSetFeedbackSensitivity,
-  encodeSetGain,
-  encodeSetLimiter,
-  encodeSetMute,
-  encodeSetGeqBand,
-  encodeSetPeqBand,
-  encodeSetEqMode,
   EQ_MODE,
-  encodeSetOutputSource,
-  encodeSetNoiseGate,
-  encodeSetSubFbkSelector,
-  encodeSetSubHarmonics,
-  type FeedbackType,
 } from "./commands.ts";
+import {
+  agc, clearNotches, compressor, crossover, crossoverCellQ, eqBypass, eqMode, feedbackEliminator, gain, gate,
+  geqBand, hex, limiter, makeup, mute, peqBand, sensitivity, source, subFbkSelector, subHarmonics,
+} from "./request-fixtures.ts";
+import { encodeRequest } from "./requests.ts";
 import { locateAddress } from "./memory-map.ts";
 import {
   COMP_ATTACK,
@@ -85,21 +69,21 @@ const OUTPUT_3 = 0x04;
 
 describe("polarity travels in the gain frame — H12, settled 2026-09-06", () => {
   it("output 1 to Invert at an unchanged 0.0 dB — 2026-09-06_03, line 841", () => {
-    expect(formatHex(encodeSetGain(OUTPUT_1, 0, POLARITY.invert))).toBe(
+    expect(hex(gain(OUTPUT_1, 0, POLARITY.invert))).toBe(
       "f0 12 00 01 02 00 00 00 00 01 01 90 f7",
     );
   });
 
   it("the same gain with Normal polarity leaves byte 6 at zero — 2026-09-03_10, line 1127", () => {
-    expect(formatHex(encodeSetGain(OUTPUT_1, -6))).toBe("f0 12 00 01 02 00 00 00 00 01 00 54 f7");
+    expect(hex(gain(OUTPUT_1, -6))).toBe("f0 12 00 01 02 00 00 00 00 01 00 54 f7");
   });
 });
 
 describe("compressor — five parameters in one 0x1c frame", () => {
   it("output 1, the state left at the end of the session — 2026-09-06_16", () => {
     expect(
-      formatHex(
-        encodeSetCompressor(OUTPUT_1, {
+      hex(
+        compressor(OUTPUT_1, {
           thresholdDbu: 16,
           ratio: 8,
           kneePercent: 100,
@@ -112,8 +96,8 @@ describe("compressor — five parameters in one 0x1c frame", () => {
 
   it("the first frame ever seen from this command — 2026-09-06_04", () => {
     expect(
-      formatHex(
-        encodeSetCompressor(OUTPUT_1, {
+      hex(
+        compressor(OUTPUT_1, {
           thresholdDbu: 16,
           ratio: 1,
           kneePercent: 0,
@@ -168,7 +152,7 @@ describe("compressor — five parameters in one 0x1c frame", () => {
   });
 
   it("makeup: raw = 2·dB, a control the manual never mentions — 2026-09-06_22", () => {
-    expect(formatHex(encodeSetCompressorMakeup(OUTPUT_1, 15))).toBe(
+    expect(hex(makeup(OUTPUT_1, 15))).toBe(
       "f0 12 00 06 02 00 00 00 00 00 00 1e f7",
     );
     expect(physicalToRaw(COMP_MAKEUP, 0)).toBe(0);
@@ -179,13 +163,13 @@ describe("compressor — five parameters in one 0x1c frame", () => {
 
 describe("limiter — three parameters in one 0x07 frame", () => {
   it("output 1 at the end of the session — 2026-09-06_21", () => {
-    expect(formatHex(encodeSetLimiter(OUTPUT_1, { attackMs: 50, releaseS: 2, amplitudeDb: -14 }))).toBe(
+    expect(hex(limiter(OUTPUT_1, { attackMs: 50, releaseS: 2, amplitudeDb: -14 }))).toBe(
       "f0 12 00 07 02 00 00 00 00 31 63 00 f7",
     );
   });
 
   it("the first frame ever seen from this command — 2026-09-06_17", () => {
-    expect(formatHex(encodeSetLimiter(OUTPUT_1, { attackMs: 20, releaseS: 0.1, amplitudeDb: 16 }))).toBe(
+    expect(hex(limiter(OUTPUT_1, { attackMs: 20, releaseS: 0.1, amplitudeDb: 16 }))).toBe(
       "f0 12 00 07 02 00 00 00 00 13 04 96 f7",
     );
   });
@@ -234,8 +218,8 @@ describe("compressor and limiter on outputs 2…6 — 2026-09-27_17…_26, read 
     const ch = (CHANNEL_OUTPUT_BASE + output - 1).toString(16).padStart(2, "0");
     it(`output ${output} compressor threshold 15 dBu — ${source}`, () => {
       expect(
-        formatHex(
-          encodeSetCompressor(CHANNEL_OUTPUT_BASE + output - 1, {
+        hex(
+          compressor(CHANNEL_OUTPUT_BASE + output - 1, {
             thresholdDbu: 15,
             ratio: 1,
             kneePercent: 0,
@@ -251,8 +235,8 @@ describe("compressor and limiter on outputs 2…6 — 2026-09-27_17…_26, read 
     const ch = (CHANNEL_OUTPUT_BASE + output - 1).toString(16).padStart(2, "0");
     it(`output ${output} limiter amplitude 15 dB — ${source}`, () => {
       expect(
-        formatHex(
-          encodeSetLimiter(CHANNEL_OUTPUT_BASE + output - 1, { attackMs: 20, releaseS: 0.1, amplitudeDb: 15 }),
+        hex(
+          limiter(CHANNEL_OUTPUT_BASE + output - 1, { attackMs: 20, releaseS: 0.1, amplitudeDb: 15 }),
         ),
       ).toBe(`f0 12 00 07 ${ch} 00 00 00 00 13 04 91 f7`);
     });
@@ -272,8 +256,8 @@ describe("compressor and limiter on outputs 2…6 — 2026-09-27_17…_26, read 
 describe("crossover — one field in two roles", () => {
   it("output 1 HPF, Buttw -12 at 1000 Hz with cell 2 left at 20 Hz — 2026-09-06_27", () => {
     expect(
-      formatHex(
-        encodeSetCrossover(OUTPUT_1, {
+      hex(
+        crossover(OUTPUT_1, {
           filter: CROSSOVER_FILTER.highPass,
           type: CROSSOVER_TYPE.butterworth12,
           frequency1Hz: 1000,
@@ -286,8 +270,8 @@ describe("crossover — one field in two roles", () => {
 
   it("the same frame with the custom type it was changed away from — 2026-09-06_26", () => {
     expect(
-      formatHex(
-        encodeSetCrossover(OUTPUT_1, {
+      hex(
+        crossover(OUTPUT_1, {
           filter: CROSSOVER_FILTER.highPass,
           type: CROSSOVER_TYPE.custom24,
           frequency1Hz: 1000,
@@ -302,8 +286,8 @@ describe("crossover — one field in two roles", () => {
   // unknown. Writing the *low*-pass filter of the same channel is what named it.
   it("output 1 LPF at Buttw -12 — payload byte 1 is the HPF/LPF selector — 2026-09-08_06", () => {
     expect(
-      formatHex(
-        encodeSetCrossover(OUTPUT_1, {
+      hex(
+        crossover(OUTPUT_1, {
           filter: CROSSOVER_FILTER.lowPass,
           type: CROSSOVER_TYPE.butterworth12,
           frequency1Hz: 20000,
@@ -316,8 +300,8 @@ describe("crossover — one field in two roles", () => {
 
   it("output 3 HPF at Buttw -12 — the channel moves, the 0x19 beside it does not — 2026-09-08_07", () => {
     expect(
-      formatHex(
-        encodeSetCrossover(OUTPUT_3, {
+      hex(
+        crossover(OUTPUT_3, {
           filter: CROSSOVER_FILTER.highPass,
           type: CROSSOVER_TYPE.butterworth12,
           frequency1Hz: 20,
@@ -342,17 +326,17 @@ describe("crossover — one field in two roles", () => {
 describe("crossover Q — two cells, two commands, one law", () => {
   // Q = 0.05·(raw + 1). Both drags were contiguous, so the step is measured rather than assumed.
   it("cell 2 goes out in 0x19, which carries no channel — 2026-09-08_09", () => {
-    expect(formatHex(encodeSetCrossoverCellQ(2.95))).toBe("f0 12 00 19 3a 00 00 00 00 00 00 00 f7");
+    expect(hex(crossoverCellQ(2.95))).toBe("f0 12 00 19 3a 00 00 00 00 00 00 00 f7");
   });
 
   it("the value the 0x19 held in every capture before 2026-09-08 was Q 0.40, not a channel", () => {
-    expect(formatHex(encodeSetCrossoverCellQ(0.4))).toBe("f0 12 00 19 07 00 00 00 00 00 00 00 f7");
+    expect(hex(crossoverCellQ(0.4))).toBe("f0 12 00 19 07 00 00 00 00 00 00 00 f7");
   });
 
   it("cell 1 goes out in the 0x04 beside it — 2026-09-08_10", () => {
     expect(
-      formatHex(
-        encodeSetCrossover(OUTPUT_1, {
+      hex(
+        crossover(OUTPUT_1, {
           filter: CROSSOVER_FILTER.highPass,
           type: CROSSOVER_TYPE.custom24,
           frequency1Hz: 20,
@@ -380,7 +364,7 @@ describe("the Bw and LR buttons of a Custom filter are macros over the two cell 
   // and +0x14. The quantized values are the fourth-order Butterworth pair (0.541 / 1.307) and the
   // Linkwitz-Riley pair (0.707 twice).
   const custom24Hpf = (q1: number) =>
-    encodeSetCrossover(OUTPUT_1, {
+    crossover(OUTPUT_1, {
       filter: CROSSOVER_FILTER.highPass,
       type: CROSSOVER_TYPE.custom24,
       frequency1Hz: 20,
@@ -389,25 +373,25 @@ describe("the Bw and LR buttons of a Custom filter are macros over the two cell 
     });
 
   it("Bypass -> Custom -24 leaves both Qs at 0.40 — 2026-09-25_25, lines 998 and 1000", () => {
-    expect(formatHex(encodeSetCrossoverCellQ(0.4))).toBe("f0 12 00 19 07 00 00 00 00 00 00 00 f7");
-    expect(formatHex(custom24Hpf(0.4))).toBe("f0 12 00 04 02 00 00 14 0b 07 00 14 f7");
+    expect(hex(crossoverCellQ(0.4))).toBe("f0 12 00 19 07 00 00 00 00 00 00 00 f7");
+    expect(hex(custom24Hpf(0.4))).toBe("f0 12 00 04 02 00 00 14 0b 07 00 14 f7");
   });
 
   it("Bw writes cell 1 Q 1.30 and cell 2 Q 0.55 — 2026-09-25_26, lines 794 and 796", () => {
-    expect(formatHex(encodeSetCrossoverCellQ(0.55))).toBe("f0 12 00 19 0a 00 00 00 00 00 00 00 f7");
-    expect(formatHex(custom24Hpf(1.3))).toBe("f0 12 00 04 02 00 00 14 0b 19 00 14 f7");
+    expect(hex(crossoverCellQ(0.55))).toBe("f0 12 00 19 0a 00 00 00 00 00 00 00 f7");
+    expect(hex(custom24Hpf(1.3))).toBe("f0 12 00 04 02 00 00 14 0b 19 00 14 f7");
   });
 
   it("LR writes both cell Qs 0.70 — 2026-09-25_27, lines 788 and 790", () => {
-    expect(formatHex(encodeSetCrossoverCellQ(0.7))).toBe("f0 12 00 19 0d 00 00 00 00 00 00 00 f7");
-    expect(formatHex(custom24Hpf(0.7))).toBe("f0 12 00 04 02 00 00 14 0b 0d 00 14 f7");
+    expect(hex(crossoverCellQ(0.7))).toBe("f0 12 00 19 0d 00 00 00 00 00 00 00 f7");
+    expect(hex(custom24Hpf(0.7))).toBe("f0 12 00 04 02 00 00 14 0b 0d 00 14 f7");
   });
 
   it("Bw at Custom -18 writes only cell 2's Q, 1.00 — 2026-09-25_31, lines 715 and 717", () => {
-    expect(formatHex(encodeSetCrossoverCellQ(1.0))).toBe("f0 12 00 19 13 00 00 00 00 00 00 00 f7");
+    expect(hex(crossoverCellQ(1.0))).toBe("f0 12 00 19 13 00 00 00 00 00 00 00 f7");
     expect(
-      formatHex(
-        encodeSetCrossover(OUTPUT_1, {
+      hex(
+        crossover(OUTPUT_1, {
           filter: CROSSOVER_FILTER.highPass,
           type: CROSSOVER_TYPE.custom18,
           frequency1Hz: 20,
@@ -419,10 +403,10 @@ describe("the Bw and LR buttons of a Custom filter are macros over the two cell 
   });
 
   it("Bw at Custom -12 writes only cell 1's Q, 0.70, on an LPF — 2026-09-25_34, lines 605 and 607", () => {
-    expect(formatHex(encodeSetCrossoverCellQ(0.4))).toBe("f0 12 00 19 07 00 00 00 00 00 00 00 f7");
+    expect(hex(crossoverCellQ(0.4))).toBe("f0 12 00 19 07 00 00 00 00 00 00 00 f7");
     expect(
-      formatHex(
-        encodeSetCrossover(OUTPUT_1, {
+      hex(
+        crossover(OUTPUT_1, {
           filter: CROSSOVER_FILTER.lowPass,
           type: CROSSOVER_TYPE.custom12,
           frequency1Hz: 20000,
@@ -435,15 +419,15 @@ describe("the Bw and LR buttons of a Custom filter are macros over the two cell 
 
   it("the Custom -24 macros are the same on output 2's LPF — 2026-09-25_36 line 694, _37 line 630", () => {
     const custom24Lpf2 = (q1: number) =>
-      encodeSetCrossover(OUTPUT_2, {
+      crossover(OUTPUT_2, {
         filter: CROSSOVER_FILTER.lowPass,
         type: CROSSOVER_TYPE.custom24,
         frequency1Hz: 20000,
         q1,
         frequency2Hz: 20000,
       });
-    expect(formatHex(custom24Lpf2(1.3))).toBe("f0 12 00 04 03 01 4e 20 0b 19 4e 20 f7");
-    expect(formatHex(custom24Lpf2(0.7))).toBe("f0 12 00 04 03 01 4e 20 0b 0d 4e 20 f7");
+    expect(hex(custom24Lpf2(1.3))).toBe("f0 12 00 04 03 01 4e 20 0b 19 4e 20 f7");
+    expect(hex(custom24Lpf2(0.7))).toBe("f0 12 00 04 03 01 4e 20 0b 0d 4e 20 f7");
   });
 
   it("the three macro Qs sit on the Q law's grid", () => {
@@ -458,53 +442,53 @@ describe("EQ Byp — a bitmask over both inputs, written in payload byte 1", () 
   // Two frames could not tell a boolean from a mask. The third and fourth can: a per-channel
   // boolean cannot produce `02`, and `value << channel` cannot produce `03`.
   it("input A on, B off — 2026-09-06_28", () => {
-    expect(formatHex(encodeSetEqBypass(CHANNEL_INPUT_A, 0b01))).toBe(
+    expect(hex(eqBypass(CHANNEL_INPUT_A, 0b01))).toBe(
       "f0 12 00 1d 00 01 00 00 00 00 00 00 f7",
     );
   });
 
   it("both off — 2026-09-06_29", () => {
-    expect(formatHex(encodeSetEqBypass(CHANNEL_INPUT_A, 0b00))).toBe(
+    expect(hex(eqBypass(CHANNEL_INPUT_A, 0b00))).toBe(
       "f0 12 00 1d 00 00 00 00 00 00 00 00 f7",
     );
   });
 
   it("input B on while A is off — the frame that refutes the boolean — 2026-09-08_03", () => {
-    expect(formatHex(encodeSetEqBypass(CHANNEL_INPUT_B, 0b10))).toBe(
+    expect(hex(eqBypass(CHANNEL_INPUT_B, 0b10))).toBe(
       "f0 12 00 1d 01 02 00 00 00 00 00 00 f7",
     );
   });
 
   it("both on — the frame that refutes `value << channel` — 2026-09-08_04", () => {
-    expect(formatHex(encodeSetEqBypass(CHANNEL_INPUT_A, 0b11))).toBe(
+    expect(hex(eqBypass(CHANNEL_INPUT_A, 0b11))).toBe(
       "f0 12 00 1d 00 03 00 00 00 00 00 00 f7",
     );
   });
 
   // H17: the outputs' `EQ Bypass` checkboxes are bits 2…7 of the same mask.
   it("output 1 on — 2026-09-27_02, line 412", () => {
-    expect(formatHex(encodeSetEqBypass(CHANNEL_OUTPUT_BASE, 0b0000_0100))).toBe(
+    expect(hex(eqBypass(CHANNEL_OUTPUT_BASE, 0b0000_0100))).toBe(
       "f0 12 00 1d 02 04 00 00 00 00 00 00 f7",
     );
   });
 
   it("output 3 on while output 1 is on — the frame that refutes a channel-local mask — 2026-09-27_03, line 410", () => {
-    expect(formatHex(encodeSetEqBypass(CHANNEL_OUTPUT_BASE + 2, 0b0001_0100))).toBe(
+    expect(hex(eqBypass(CHANNEL_OUTPUT_BASE + 2, 0b0001_0100))).toBe(
       "f0 12 00 1d 04 14 00 00 00 00 00 00 f7",
     );
   });
 
   it("output 1 off, output 3 stays on — 2026-09-27_04, line 412", () => {
-    expect(formatHex(encodeSetEqBypass(CHANNEL_OUTPUT_BASE, 0b0001_0000))).toBe(
+    expect(hex(eqBypass(CHANNEL_OUTPUT_BASE, 0b0001_0000))).toBe(
       "f0 12 00 1d 02 10 00 00 00 00 00 00 f7",
     );
   });
 
   it("outputs 2, 4, 5, 6 on in turn — every output bit seen — 2026-09-27_27…_30", () => {
-    expect(formatHex(encodeSetEqBypass(CHANNEL_OUTPUT_BASE + 1, 0x08))).toBe("f0 12 00 1d 03 08 00 00 00 00 00 00 f7"); // _27 l.408
-    expect(formatHex(encodeSetEqBypass(CHANNEL_OUTPUT_BASE + 3, 0x28))).toBe("f0 12 00 1d 05 28 00 00 00 00 00 00 f7"); // _28 l.410
-    expect(formatHex(encodeSetEqBypass(CHANNEL_OUTPUT_BASE + 4, 0x68))).toBe("f0 12 00 1d 06 68 00 00 00 00 00 00 f7"); // _29 l.409
-    expect(formatHex(encodeSetEqBypass(CHANNEL_OUTPUT_BASE + 5, 0xe8))).toBe("f0 12 00 1d 07 e8 00 00 00 00 00 00 f7"); // _30 l.410
+    expect(hex(eqBypass(CHANNEL_OUTPUT_BASE + 1, 0x08))).toBe("f0 12 00 1d 03 08 00 00 00 00 00 00 f7"); // _27 l.408
+    expect(hex(eqBypass(CHANNEL_OUTPUT_BASE + 3, 0x28))).toBe("f0 12 00 1d 05 28 00 00 00 00 00 00 f7"); // _28 l.410
+    expect(hex(eqBypass(CHANNEL_OUTPUT_BASE + 4, 0x68))).toBe("f0 12 00 1d 06 68 00 00 00 00 00 00 f7"); // _29 l.409
+    expect(hex(eqBypass(CHANNEL_OUTPUT_BASE + 5, 0xe8))).toBe("f0 12 00 1d 07 e8 00 00 00 00 00 00 f7"); // _30 l.410
   });
 
   it("reads back at 0x0278 and at input +0x46 — 2026-09-27_12", () => {
@@ -516,8 +500,8 @@ describe("EQ Byp — a bitmask over both inputs, written in payload byte 1", () 
 describe("noise gate — bypass, threshold, release and attack in one frame", () => {
   it("bypass off at the bottom of the threshold scale — 2026-09-08_14", () => {
     expect(
-      formatHex(
-        encodeSetNoiseGate(CHANNEL_INPUT_A, {
+      hex(
+        gate(CHANNEL_INPUT_A, {
           bypassed: false,
           thresholdDbu: -80,
           releaseRaw: 0,
@@ -531,8 +515,8 @@ describe("noise gate — bypass, threshold, release and attack in one frame", ()
   // byte-identical to the threshold frame. Toggling it at 0 dBu is what separated them.
   it("bypass on with the threshold at the top — 2026-09-08_15", () => {
     expect(
-      formatHex(
-        encodeSetNoiseGate(CHANNEL_INPUT_A, {
+      hex(
+        gate(CHANNEL_INPUT_A, {
           bypassed: true,
           thresholdDbu: 0,
           releaseRaw: 0,
@@ -548,8 +532,8 @@ describe("noise gate — bypass, threshold, release and attack in one frame", ()
   // read back (`_16`, 0x00af 00 -> 28).
   it("input B, threshold −40 dBu — 2026-09-15_06, _13", () => {
     expect(
-      formatHex(
-        encodeSetNoiseGate(CHANNEL_INPUT_B, {
+      hex(
+        gate(CHANNEL_INPUT_B, {
           bypassed: true,
           thresholdDbu: -40,
           releaseRaw: 0,
@@ -561,8 +545,8 @@ describe("noise gate — bypass, threshold, release and attack in one frame", ()
 
   it("both times at 1000 ms — two different raw counts, so two different ladders — 2026-09-08_18", () => {
     expect(
-      formatHex(
-        encodeSetNoiseGate(CHANNEL_INPUT_A, {
+      hex(
+        gate(CHANNEL_INPUT_A, {
           bypassed: true,
           thresholdDbu: 0,
           releaseRaw: tableValueToRaw(NOISE_GATE_RELEASE, 1000),
@@ -635,34 +619,34 @@ describe("noise gate — bypass, threshold, release and attack in one frame", ()
 
 describe("AGC — six groups, a pair of fields each — 2026-09-08_16, _17", () => {
   it("expansion pair: time raw 52, threshold raw 50", () => {
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.expansion, 0x34, 0x32))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.expansion, 0x34, 0x32))).toBe(
       "f0 12 00 1f 00 01 00 00 00 00 34 32 f7",
     );
   });
 
   it("compression pair: time raw 52, threshold raw 30", () => {
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x34, 0x1e))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x34, 0x1e))).toBe(
       "f0 12 00 1f 00 02 00 00 00 00 34 1e f7",
     );
   });
 
   it("hold threshold uses the second value byte only", () => {
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.hold, 0x00, 0x31))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.hold, 0x00, 0x31))).toBe(
       "f0 12 00 1f 00 03 00 00 00 00 00 31 f7",
     );
   });
 
   it("the two ratios, at the values the operator read off the tool", () => {
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.expansionRatio, 0x00, 0x01))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.expansionRatio, 0x00, 0x01))).toBe(
       "f0 12 00 1f 00 04 00 00 00 00 00 01 f7",
     );
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.compressionRatio, 0x00, 0x04))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.compressionRatio, 0x00, 0x04))).toBe(
       "f0 12 00 1f 00 05 00 00 00 00 00 04 f7",
     );
   });
 
   it("bypass is group 0, in the second value byte", () => {
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.bypass, 0x00, 0x01))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.bypass, 0x00, 0x01))).toBe(
       "f0 12 00 1f 00 00 00 00 00 00 00 01 f7",
     );
   });
@@ -694,15 +678,15 @@ describe("AGC — the sixth session's points — 2026-09-08_58…_69", () => {
 
   it("the frames the middle and end points came from", () => {
     // 2026-09-08_62 line 927 — Exp Thr to -30 dBu, Exp Time riding along unchanged at raw 0
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.expansion, 0x00, 0x18))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.expansion, 0x00, 0x18))).toBe(
       "f0 12 00 1f 00 01 00 00 00 00 00 18 f7",
     );
     // 2026-09-08_63 line 5215 — Cmp Thr at its left stop
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x00, 0x00))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x00, 0x00))).toBe(
       "f0 12 00 1f 00 02 00 00 00 00 00 00 f7",
     );
     // 2026-09-08_66 line 9471 — Hold Thr at its left stop, reachable only with Exp Thr out of the way
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.hold, 0x00, 0x00))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.hold, 0x00, 0x00))).toBe(
       "f0 12 00 1f 00 03 00 00 00 00 00 00 f7",
     );
   });
@@ -710,12 +694,12 @@ describe("AGC — the sixth session's points — 2026-09-08_58…_69", () => {
   it("the two clamped stops of the threshold chain, as the tool sent them", () => {
     // 2026-09-08_67 line 20125 — Hold Thr clamped one count below Cmp Thr = -14 dBu
     expect(physicalToRaw(AGC_HOLD_THRESHOLD, -15)).toBe(0x13);
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.hold, 0x00, 0x13))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.hold, 0x00, 0x13))).toBe(
       "f0 12 00 1f 00 03 00 00 00 00 00 13 f7",
     );
     // 2026-09-08_68 line 731 — Exp Thr clamped one count below Hold Thr = -15 dBu
     expect(physicalToRaw(AGC_EXP_THRESHOLD, -16)).toBe(0x26);
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.expansion, 0x00, 0x26))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.expansion, 0x00, 0x26))).toBe(
       "f0 12 00 1f 00 01 00 00 00 00 00 26 f7",
     );
   });
@@ -736,10 +720,10 @@ describe("AGC — the sixth session's points — 2026-09-08_58…_69", () => {
   });
 
   it("the Cmp Ratio rungs as frames — 2026-09-08_60 line 652 and _61 line 653", () => {
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.compressionRatio, 0x00, 0x02))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.compressionRatio, 0x00, 0x02))).toBe(
       "f0 12 00 1f 00 05 00 00 00 00 00 02 f7",
     );
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.compressionRatio, 0x00, 0x03))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.compressionRatio, 0x00, 0x03))).toBe(
       "f0 12 00 1f 00 05 00 00 00 00 00 03 f7",
     );
   });
@@ -755,7 +739,7 @@ describe("AGC — the sixth session's points — 2026-09-08_58…_69", () => {
    * stayed 00.
    */
   it("Cmp Time is value 1 of group 2 — 2026-09-08_69 line 873", () => {
-    expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x11, 0x00))).toBe(
+    expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x11, 0x00))).toBe(
       "f0 12 00 1f 00 02 00 00 00 00 11 00 f7",
     );
   });
@@ -765,22 +749,22 @@ describe("AGC — the sixth session's points — 2026-09-08_58…_69", () => {
   // raw 20 (`14`), the baseline's value, in every frame of the Cmp Time walks.
   describe("the two AGC time ladders — 2026-09-25_02…_09", () => {
     it("Cmp Time walk frames — 2026-09-25_02 line 2561, _06 line 4762, _07 line 1219", () => {
-      expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x0d, 0x14))).toBe(
+      expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x0d, 0x14))).toBe(
         "f0 12 00 1f 00 02 00 00 00 00 0d 14 f7",
       );
-      expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x34, 0x14))).toBe(
+      expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x34, 0x14))).toBe(
         "f0 12 00 1f 00 02 00 00 00 00 34 14 f7",
       );
-      expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x30, 0x14))).toBe(
+      expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.compression, 0x30, 0x14))).toBe(
         "f0 12 00 1f 00 02 00 00 00 00 30 14 f7",
       );
     });
 
     it("Exp Time walk frames — 2026-09-25_09 line 17106 and line 17818", () => {
-      expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.expansion, 0x01, 0x00))).toBe(
+      expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.expansion, 0x01, 0x00))).toBe(
         "f0 12 00 1f 00 01 00 00 00 00 01 00 f7",
       );
-      expect(formatHex(encodeSetAgc(CHANNEL_INPUT_A, AGC_GROUP.expansion, 0x34, 0x00))).toBe(
+      expect(hex(agc(CHANNEL_INPUT_A, AGC_GROUP.expansion, 0x34, 0x00))).toBe(
         "f0 12 00 1f 00 01 00 00 00 00 34 00 f7",
       );
     });
@@ -835,7 +819,7 @@ describe("AGC — the sixth session's points — 2026-09-08_58…_69", () => {
 
     it("Cmp Time on input B — 2026-09-25_17 line 1121", () => {
       // Display `0,015`; read back at 0x00b4 = 01 in 2026-09-25_21.
-      expect(formatHex(encodeSetAgc(CHANNEL_INPUT_B, AGC_GROUP.compression, tableValueToRaw(AGC_CMP_TIME, 0.015), 0x14))).toBe(
+      expect(hex(agc(CHANNEL_INPUT_B, AGC_GROUP.compression, tableValueToRaw(AGC_CMP_TIME, 0.015), 0x14))).toBe(
         "f0 12 00 1f 01 02 00 00 00 00 01 14 f7",
       );
     });
@@ -849,7 +833,7 @@ describe("AGC — the sixth session's points — 2026-09-08_58…_69", () => {
 
 describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, _22", () => {
   it("selector to the feedback eliminator", () => {
-    expect(formatHex(encodeSetSubFbkSelector(CHANNEL_INPUT_A, SUB_FBK_SELECTOR.feedbackEliminator))).toBe(
+    expect(hex(subFbkSelector(CHANNEL_INPUT_A, SUB_FBK_SELECTOR.feedbackEliminator))).toBe(
       "f0 12 00 26 00 00 00 00 00 00 00 00 f7",
     );
   });
@@ -858,13 +842,13 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
   // sits inside each input panel — and the write was read back at 0x00bb (`_04`), which is what
   // lifted input record B +0x13 out of stride-inference.
   it("selector to the feedback eliminator on input B — 2026-09-15_02", () => {
-    expect(formatHex(encodeSetSubFbkSelector(CHANNEL_INPUT_B, SUB_FBK_SELECTOR.feedbackEliminator))).toBe(
+    expect(hex(subFbkSelector(CHANNEL_INPUT_B, SUB_FBK_SELECTOR.feedbackEliminator))).toBe(
       "f0 12 00 26 01 00 00 00 00 00 00 00 f7",
     );
   });
 
   it("selector to sub-harmonics", () => {
-    expect(formatHex(encodeSetSubFbkSelector(CHANNEL_INPUT_A, SUB_FBK_SELECTOR.subHarmonics))).toBe(
+    expect(hex(subFbkSelector(CHANNEL_INPUT_A, SUB_FBK_SELECTOR.subHarmonics))).toBe(
       "f0 12 00 26 00 00 00 00 00 00 00 01 f7",
     );
   });
@@ -881,10 +865,10 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
       liveLift: false,
       liftAfterIndex: 0,
     } as const;
-    expect(formatHex(encodeSetFeedbackEliminator(CHANNEL_INPUT_A, { ...settings, active: true }))).toBe(
+    expect(hex(feedbackEliminator(CHANNEL_INPUT_A, { ...settings, active: true }))).toBe(
       "f0 12 00 33 00 00 00 01 01 00 00 00 f7",
     );
-    expect(formatHex(encodeSetFeedbackEliminator(CHANNEL_INPUT_A, { ...settings, active: false }))).toBe(
+    expect(hex(feedbackEliminator(CHANNEL_INPUT_A, { ...settings, active: false }))).toBe(
       "f0 12 00 33 00 00 00 00 01 00 00 00 f7",
     );
   });
@@ -893,8 +877,8 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
   // back at 0x00f0 in `_16`. All five fields travel as always; only `FIX Notch Filter` moved.
   it("0x33 on input B, FIX Notch 5 — 2026-09-15_08, _15", () => {
     expect(
-      formatHex(
-        encodeSetFeedbackEliminator(CHANNEL_INPUT_B, {
+      hex(
+        feedbackEliminator(CHANNEL_INPUT_B, {
           active: false,
           notchFix: 5,
           type: FEEDBACK_TYPE.speech,
@@ -917,8 +901,8 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
     ];
     wire.forEach((bytes, notchFix) => {
       expect(
-        formatHex(
-          encodeSetFeedbackEliminator(CHANNEL_INPUT_A, {
+        hex(
+          feedbackEliminator(CHANNEL_INPUT_A, {
             active: false,
             notchFix,
             type: FEEDBACK_TYPE.speech,
@@ -932,7 +916,7 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
   });
 
   it("Fbk Type walks its four presets at payload byte 5 — 2026-09-08_41", () => {
-    const wire: readonly (readonly [FeedbackType, string])[] = [
+    const wire: readonly (readonly [number, string])[] = [
       [FEEDBACK_TYPE.speech, "f0 12 00 33 00 00 00 00 06 00 00 00 f7"],
       [FEEDBACK_TYPE.lowMusic, "f0 12 00 33 00 00 00 00 06 01 00 00 f7"],
       [FEEDBACK_TYPE.midMusic, "f0 12 00 33 00 00 00 00 06 02 00 00 f7"],
@@ -940,8 +924,8 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
     ];
     for (const [type, bytes] of wire) {
       expect(
-        formatHex(
-          encodeSetFeedbackEliminator(CHANNEL_INPUT_A, {
+        hex(
+          feedbackEliminator(CHANNEL_INPUT_A, {
             active: false,
             notchFix: 6,
             type,
@@ -959,8 +943,8 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
       5, 10, 20, 40, 60, 120, 180, 240, 300, 600, 1200, 1800, 2400, 3000, 3600,
     ]);
     for (let index = 0; index <= FEEDBACK_LIFT_AFTER_MAX; index += 1) {
-      const bytes = formatHex(
-        encodeSetFeedbackEliminator(CHANNEL_INPUT_A, {
+      const bytes = hex(
+        feedbackEliminator(CHANNEL_INPUT_A, {
           active: false,
           notchFix: 6,
           type: FEEDBACK_TYPE.highMusic,
@@ -968,15 +952,15 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
           liftAfterIndex: index,
         }),
       );
-      const hex = index.toString(16).padStart(2, "0");
-      expect(bytes, `Lift After index ${index}`).toBe(`f0 12 00 33 00 00 00 00 06 03 00 ${hex} f7`);
+      const wire = index.toString(16).padStart(2, "0");
+      expect(bytes, `Lift After index ${index}`).toBe(`f0 12 00 33 00 00 00 00 06 03 00 ${wire} f7`);
     }
   });
 
   it("Enable Live Lift is payload byte 6, with the other four re-sent — 2026-09-08_43", () => {
     expect(
-      formatHex(
-        encodeSetFeedbackEliminator(CHANNEL_INPUT_A, {
+      hex(
+        feedbackEliminator(CHANNEL_INPUT_A, {
           active: false,
           notchFix: 6,
           type: FEEDBACK_TYPE.highMusic,
@@ -988,23 +972,23 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
   });
 
   it("the two clears are one command with an operand — 2026-09-08_50, _51", () => {
-    expect(formatHex(encodeClearFeedbackNotches(CHANNEL_INPUT_A, FEEDBACK_CLEAR_SCOPE.live))).toBe(
+    expect(hex(clearNotches(CHANNEL_INPUT_A, FEEDBACK_CLEAR_SCOPE.live))).toBe(
       "f0 12 00 35 00 00 00 00 00 00 00 00 f7",
     );
-    expect(formatHex(encodeClearFeedbackNotches(CHANNEL_INPUT_A, FEEDBACK_CLEAR_SCOPE.liveAndFixed))).toBe(
+    expect(hex(clearNotches(CHANNEL_INPUT_A, FEEDBACK_CLEAR_SCOPE.liveAndFixed))).toBe(
       "f0 12 00 35 00 01 00 00 00 00 00 00 f7",
     );
   });
 
   it("sensitivity is displayed − 1, all four presets in one frame — 2026-09-08_47, _48, _49", () => {
     expect(
-      formatHex(encodeSetFeedbackSensitivity(CHANNEL_INPUT_A, { speech: 1, lowMusic: 9, midMusic: 8, highMusic: 7 })),
+      hex(sensitivity(CHANNEL_INPUT_A, { speech: 1, lowMusic: 9, midMusic: 8, highMusic: 7 })),
     ).toBe("f0 12 00 37 00 00 00 00 00 08 07 06 f7");
     expect(
-      formatHex(encodeSetFeedbackSensitivity(CHANNEL_INPUT_A, { speech: 1, lowMusic: 3, midMusic: 5, highMusic: 10 })),
+      hex(sensitivity(CHANNEL_INPUT_A, { speech: 1, lowMusic: 3, midMusic: 5, highMusic: 10 })),
     ).toBe("f0 12 00 37 00 00 00 00 00 02 04 09 f7");
     expect(
-      formatHex(encodeSetFeedbackSensitivity(CHANNEL_INPUT_A, { speech: 7, lowMusic: 3, midMusic: 5, highMusic: 10 })),
+      hex(sensitivity(CHANNEL_INPUT_A, { speech: 7, lowMusic: 3, midMusic: 5, highMusic: 10 })),
     ).toBe("f0 12 00 37 00 00 00 00 06 02 04 09 f7");
   });
 
@@ -1018,7 +1002,7 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
   // channel 0x01, and injection has never been armed on this unit.
   it("the dialog opened on input B still writes channel 0x00 — 2026-09-15_03", () => {
     expect(
-      formatHex(encodeSetFeedbackSensitivity(CHANNEL_INPUT_A, { speech: 3, lowMusic: 9, midMusic: 8, highMusic: 7 })),
+      hex(sensitivity(CHANNEL_INPUT_A, { speech: 3, lowMusic: 9, midMusic: 8, highMusic: 7 })),
     ).toBe("f0 12 00 37 00 00 00 00 02 08 07 06 f7");
   });
 
@@ -1027,7 +1011,7 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
     // value, so 0 and 11 must both be refused rather than clamped.
     for (const bad of [0, 11]) {
       expect(() =>
-        encodeSetFeedbackSensitivity(CHANNEL_INPUT_A, { speech: bad, lowMusic: 5, midMusic: 5, highMusic: 5 }),
+        encodeRequest(sensitivity(CHANNEL_INPUT_A, { speech: bad, lowMusic: 5, midMusic: 5, highMusic: 5 })),
       ).toThrow(RangeError);
     }
     expect(rawToPhysical(FEEDBACK_SENSITIVITY, 0)).toBe(1);
@@ -1038,8 +1022,8 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
     // The drag's last frame: mix 10 %, bypass and filter untouched at the baseline's 1 and 24-36 Hz.
     // Read back at 0x010b = 0a in 2026-09-25_21.
     expect(
-      formatHex(
-        encodeSetSubHarmonics(CHANNEL_INPUT_B, {
+      hex(
+        subHarmonics(CHANNEL_INPUT_B, {
           subparam: SUB_HARMONICS_SUBPARAM.mixOrBypass,
           bypassed: true,
           mixPercent: 10,
@@ -1051,8 +1035,8 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
 
   it("0x38 carries mix, bypass and filter plus the id of the group touched — 2026-09-08_34…_37", () => {
     expect(
-      formatHex(
-        encodeSetSubHarmonics(CHANNEL_INPUT_A, {
+      hex(
+        subHarmonics(CHANNEL_INPUT_A, {
           subparam: SUB_HARMONICS_SUBPARAM.mixOrBypass,
           bypassed: true,
           mixPercent: 0,
@@ -1063,8 +1047,8 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
     ).toBe("f0 12 00 38 00 00 00 00 00 01 00 00 f7");
 
     expect(
-      formatHex(
-        encodeSetSubHarmonics(CHANNEL_INPUT_A, {
+      hex(
+        subHarmonics(CHANNEL_INPUT_A, {
           subparam: SUB_HARMONICS_SUBPARAM.mixOrBypass,
           bypassed: false,
           mixPercent: 100,
@@ -1075,8 +1059,8 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
     ).toBe("f0 12 00 38 00 00 00 00 00 00 64 00 f7");
 
     expect(
-      formatHex(
-        encodeSetSubHarmonics(CHANNEL_INPUT_A, {
+      hex(
+        subHarmonics(CHANNEL_INPUT_A, {
           subparam: SUB_HARMONICS_SUBPARAM.filter,
           bypassed: false,
           mixPercent: 100,
@@ -1087,8 +1071,8 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
     ).toBe("f0 12 00 38 00 01 00 00 00 00 64 01 f7");
 
     expect(
-      formatHex(
-        encodeSetSubHarmonics(CHANNEL_INPUT_A, {
+      hex(
+        subHarmonics(CHANNEL_INPUT_A, {
           subparam: SUB_HARMONICS_SUBPARAM.mixOrBypass,
           bypassed: false,
           mixPercent: 47,
@@ -1104,12 +1088,12 @@ describe("the feedback eliminator and its selector — 2026-09-08_19, _20, _21, 
     expect(rawToPhysical(SUB_HARMONICS_MIX, 0x2f)).toBe(47);
     expect(rawToPhysical(SUB_HARMONICS_MIX, 0x64)).toBe(100);
     expect(() =>
-      encodeSetSubHarmonics(CHANNEL_INPUT_A, {
+      encodeRequest(subHarmonics(CHANNEL_INPUT_A, {
         subparam: SUB_HARMONICS_SUBPARAM.mixOrBypass,
         bypassed: false,
         mixPercent: 101,
         filter: SUB_HARMONICS_FILTER.hz24to36,
-      }),
+      })),
     ).toThrow(RangeError);
   });
 });
@@ -1169,42 +1153,42 @@ describe("gain, polarity, mute, matrix and crossover on the remaining outputs �
     [6, "2026-09-27_39, line 410"],
   ] as const) {
     it(`output ${output} gain -15.0 dB — ${source}`, () => {
-      expect(formatHex(encodeSetGain(ch(output), -15))).toBe(
+      expect(hex(gain(ch(output), -15))).toBe(
         `f0 12 00 01 0${ch(output).toString(16)} 00 00 00 00 00 00 fa f7`,
       );
     });
   }
 
   it("output 5 polarity Invert re-sends the gain, inside a mute bracket that restores 'muted' — 2026-09-27_40, lines 404-408", () => {
-    expect(formatHex(encodeSetMute(ch(5), true))).toBe("f0 12 00 09 06 00 00 00 00 00 00 01 f7");
-    expect(formatHex(encodeSetGain(ch(5), -15, POLARITY.invert))).toBe("f0 12 00 01 06 00 00 00 00 00 01 fa f7");
+    expect(hex(mute(ch(5), true))).toBe("f0 12 00 09 06 00 00 00 00 00 00 01 f7");
+    expect(hex(gain(ch(5), -15, POLARITY.invert))).toBe("f0 12 00 01 06 00 00 00 00 00 01 fa f7");
   });
 
   it("mute on output 2, unmute on outputs 5 and 6 — 2026-09-27_41 line 402, _42 line 399, _43 line 400", () => {
-    expect(formatHex(encodeSetMute(ch(2), true))).toBe("f0 12 00 09 03 00 00 00 00 00 00 01 f7");
-    expect(formatHex(encodeSetMute(ch(5), false))).toBe("f0 12 00 09 06 00 00 00 00 00 00 00 f7");
-    expect(formatHex(encodeSetMute(ch(6), false))).toBe("f0 12 00 09 07 00 00 00 00 00 00 00 f7");
+    expect(hex(mute(ch(2), true))).toBe("f0 12 00 09 03 00 00 00 00 00 00 01 f7");
+    expect(hex(mute(ch(5), false))).toBe("f0 12 00 09 06 00 00 00 00 00 00 00 f7");
+    expect(hex(mute(ch(6), false))).toBe("f0 12 00 09 07 00 00 00 00 00 00 00 f7");
   });
 
   it("matrix source on outputs 1, 2, 4, 5, 6, all three values written — 2026-09-27_46…_50", () => {
-    expect(formatHex(encodeSetOutputSource(ch(1), OUTPUT_SOURCE.inputB))).toBe("f0 12 00 08 02 00 00 00 00 00 00 01 f7");
-    expect(formatHex(encodeSetOutputSource(ch(2), OUTPUT_SOURCE.sumAB))).toBe("f0 12 00 08 03 00 00 00 00 00 00 02 f7");
-    expect(formatHex(encodeSetOutputSource(ch(4), OUTPUT_SOURCE.inputA))).toBe("f0 12 00 08 05 00 00 00 00 00 00 00 f7");
-    expect(formatHex(encodeSetOutputSource(ch(5), OUTPUT_SOURCE.inputB))).toBe("f0 12 00 08 06 00 00 00 00 00 00 01 f7");
-    expect(formatHex(encodeSetOutputSource(ch(6), OUTPUT_SOURCE.inputA))).toBe("f0 12 00 08 07 00 00 00 00 00 00 00 f7");
+    expect(hex(source(ch(1), OUTPUT_SOURCE.inputB))).toBe("f0 12 00 08 02 00 00 00 00 00 00 01 f7");
+    expect(hex(source(ch(2), OUTPUT_SOURCE.sumAB))).toBe("f0 12 00 08 03 00 00 00 00 00 00 02 f7");
+    expect(hex(source(ch(4), OUTPUT_SOURCE.inputA))).toBe("f0 12 00 08 05 00 00 00 00 00 00 00 f7");
+    expect(hex(source(ch(5), OUTPUT_SOURCE.inputB))).toBe("f0 12 00 08 06 00 00 00 00 00 00 01 f7");
+    expect(hex(source(ch(6), OUTPUT_SOURCE.inputA))).toBe("f0 12 00 08 07 00 00 00 00 00 00 00 f7");
   });
 
   it("a frequency step on a bypassed filter still writes the pair — 2026-09-27_51 lines 420/422, _52, _55", () => {
     const bypassed = { type: CROSSOVER_TYPE.bypass, q1: 0.4 } as const;
-    expect(formatHex(encodeSetCrossoverCellQ(0.4))).toBe("f0 12 00 19 07 00 00 00 00 00 00 00 f7");
+    expect(hex(crossoverCellQ(0.4))).toBe("f0 12 00 19 07 00 00 00 00 00 00 00 f7");
     expect(
-      formatHex(encodeSetCrossover(ch(4), { ...bypassed, filter: CROSSOVER_FILTER.highPass, frequency1Hz: 21, frequency2Hz: 20 })),
+      hex(crossover(ch(4), { ...bypassed, filter: CROSSOVER_FILTER.highPass, frequency1Hz: 21, frequency2Hz: 20 })),
     ).toBe("f0 12 00 04 05 00 00 15 00 07 00 14 f7");
     expect(
-      formatHex(encodeSetCrossover(ch(5), { ...bypassed, filter: CROSSOVER_FILTER.lowPass, frequency1Hz: 19999, frequency2Hz: 20000 })),
+      hex(crossover(ch(5), { ...bypassed, filter: CROSSOVER_FILTER.lowPass, frequency1Hz: 19999, frequency2Hz: 20000 })),
     ).toBe("f0 12 00 04 06 01 4e 1f 00 07 4e 20 f7");
     expect(
-      formatHex(encodeSetCrossover(ch(6), { ...bypassed, filter: CROSSOVER_FILTER.highPass, frequency1Hz: 21, frequency2Hz: 20 })),
+      hex(crossover(ch(6), { ...bypassed, filter: CROSSOVER_FILTER.highPass, frequency1Hz: 21, frequency2Hz: 20 })),
     ).toBe("f0 12 00 04 07 00 00 15 00 07 00 14 f7");
   });
 
@@ -1229,8 +1213,8 @@ describe("Copy OUT is a macro over the known output commands — 2026-09-27_63, 
   // Low-A -> Low-B with output 1 at -15 dB. Sent in this order with channel 03; no 0x08, no 0x09, no
   // name write — the matrix source, the mute and the name stay the target's (read back in _68).
   it("sends the gain twice, the target's old value first", () => {
-    expect(formatHex(encodeSetGain(CHANNEL_OUTPUT_BASE + 1, 0))).toBe("f0 12 00 01 03 00 00 00 00 01 00 90 f7");
-    expect(formatHex(encodeSetGain(CHANNEL_OUTPUT_BASE + 1, -15))).toBe("f0 12 00 01 03 00 00 00 00 00 00 fa f7");
+    expect(hex(gain(CHANNEL_OUTPUT_BASE + 1, 0))).toBe("f0 12 00 01 03 00 00 00 00 01 00 90 f7");
+    expect(hex(gain(CHANNEL_OUTPUT_BASE + 1, -15))).toBe("f0 12 00 01 03 00 00 00 00 00 00 fa f7");
   });
 });
 
@@ -1239,11 +1223,11 @@ describe("polarity on outputs 2, 3, 4, 6 and the HPF type on outputs 4…6 — 2
 
   it("inverts at 0 dB, inside a bracket that restores each output's mute state", () => {
     // _95: output 2 unmuted -> bracket closes 00; _96…_98: muted -> both bracket frames 01.
-    expect(formatHex(encodeSetMute(ch(2), true))).toBe("f0 12 00 09 03 00 00 00 00 00 00 01 f7");
-    expect(formatHex(encodeSetGain(ch(2), 0, POLARITY.invert))).toBe("f0 12 00 01 03 00 00 00 00 01 01 90 f7");
-    expect(formatHex(encodeSetMute(ch(2), false))).toBe("f0 12 00 09 03 00 00 00 00 00 00 00 f7");
+    expect(hex(mute(ch(2), true))).toBe("f0 12 00 09 03 00 00 00 00 00 00 01 f7");
+    expect(hex(gain(ch(2), 0, POLARITY.invert))).toBe("f0 12 00 01 03 00 00 00 00 01 01 90 f7");
+    expect(hex(mute(ch(2), false))).toBe("f0 12 00 09 03 00 00 00 00 00 00 00 f7");
     for (const output of [3, 4, 6]) {
-      expect(formatHex(encodeSetGain(ch(output), 0, POLARITY.invert))).toBe(
+      expect(hex(gain(ch(output), 0, POLARITY.invert))).toBe(
         `f0 12 00 01 0${ch(output).toString(16)} 00 00 00 00 01 01 90 f7`,
       );
     }
@@ -1251,11 +1235,11 @@ describe("polarity on outputs 2, 3, 4, 6 and the HPF type on outputs 4…6 — 2
 
   it("writes the HPF type with the frequency left at 20 Hz — _99, _100, _101", () => {
     const hpf = { filter: CROSSOVER_FILTER.highPass, q1: 0.4, frequency1Hz: 20, frequency2Hz: 20 } as const;
-    expect(formatHex(encodeSetCrossover(ch(4), { ...hpf, type: CROSSOVER_TYPE.butterworth12 }))).toBe(
+    expect(hex(crossover(ch(4), { ...hpf, type: CROSSOVER_TYPE.butterworth12 }))).toBe(
       "f0 12 00 04 05 00 00 14 02 07 00 14 f7",
     );
-    expect(formatHex(encodeSetCrossover(ch(5), { ...hpf, type: 0x07 }))).toBe("f0 12 00 04 06 00 00 14 07 07 00 14 f7");
-    expect(formatHex(encodeSetCrossover(ch(6), { ...hpf, type: 0x08 }))).toBe("f0 12 00 04 07 00 00 14 08 07 00 14 f7");
+    expect(hex(crossover(ch(5), { ...hpf, type: 0x07 }))).toBe("f0 12 00 04 06 00 00 14 07 07 00 14 f7");
+    expect(hex(crossover(ch(6), { ...hpf, type: 0x08 }))).toBe("f0 12 00 04 07 00 00 14 08 07 00 14 f7");
   });
 
   it("marks polarity verified on every output and the HPF type on outputs 4…6", () => {
@@ -1269,32 +1253,32 @@ describe("the remaining coverage gaps — 2026-09-27_107…_204, read back in _1
   const peq = { type: 0x00, frequencyHz: 1100, q: 1, dB: 0, bypassed: false } as const;
 
   it("output PEQ: every band of every output, and band bypass on outputs 3…6 — _107…_125", () => {
-    expect(formatHex(encodeSetPeqBand(ch(2), 1, peq))).toBe("f0 12 00 05 03 01 00 00 04 4c 07 18 f7");
-    expect(formatHex(encodeSetPeqBand(ch(6), 3, peq))).toBe("f0 12 00 05 07 03 00 00 04 4c 07 18 f7");
-    expect(formatHex(encodeSetPeqBand(ch(3), 0, { ...peq, bypassed: true }))).toBe("f0 12 00 05 04 00 01 00 04 4c 07 18 f7");
+    expect(hex(peqBand(ch(2), 1, peq))).toBe("f0 12 00 05 03 01 00 00 04 4c 07 18 f7");
+    expect(hex(peqBand(ch(6), 3, peq))).toBe("f0 12 00 05 07 03 00 00 04 4c 07 18 f7");
+    expect(hex(peqBand(ch(3), 0, { ...peq, bypassed: true }))).toBe("f0 12 00 05 04 00 01 00 04 4c 07 18 f7");
     // _126: output 6 band 2 set to type 4 (`H-Pass Q`) by clicking its `Shape Filter` label.
-    expect(formatHex(encodeSetPeqBand(ch(6), 1, { ...peq, type: 0x04 }))).toBe("f0 12 00 05 07 01 00 04 04 4c 07 18 f7");
+    expect(hex(peqBand(ch(6), 1, { ...peq, type: 0x04 }))).toBe("f0 12 00 05 07 01 00 04 04 4c 07 18 f7");
   });
 
   it("crossover: custom types expose the Q cells, cell 2 goes through 0x19 — _131…_143", () => {
     const custom24 = { filter: CROSSOVER_FILTER.highPass, type: 0x0b, q1: 0.45, frequency1Hz: 20, frequency2Hz: 20 } as const;
-    expect(formatHex(encodeSetCrossover(ch(4), custom24))).toBe("f0 12 00 04 05 00 00 14 0b 08 00 14 f7");
-    expect(formatHex(encodeSetCrossoverCellQ(0.45))).toBe("f0 12 00 19 08 00 00 00 00 00 00 00 f7");
+    expect(hex(crossover(ch(4), custom24))).toBe("f0 12 00 04 05 00 00 14 0b 08 00 14 f7");
+    expect(hex(crossoverCellQ(0.45))).toBe("f0 12 00 19 08 00 00 00 00 00 00 00 f7");
     expect(
-      formatHex(encodeSetCrossover(ch(6), { ...custom24, filter: CROSSOVER_FILTER.lowPass, frequency1Hz: 19999, frequency2Hz: 20000 })),
+      hex(crossover(ch(6), { ...custom24, filter: CROSSOVER_FILTER.lowPass, frequency1Hz: 19999, frequency2Hz: 20000 })),
     ).toBe("f0 12 00 04 07 01 4e 1f 0b 08 4e 20 f7");
   });
 
   it("input A: GEQ bands 3…15, PEQ bands 2…7 — _146…_165", () => {
-    expect(formatHex(encodeSetGeqBand(CHANNEL_INPUT_A, 2, 3))).toBe("f0 12 00 05 00 02 00 00 00 00 00 1e f7");
-    expect(formatHex(encodeSetGeqBand(CHANNEL_INPUT_A, 14, 3))).toBe("f0 12 00 05 00 0e 00 00 00 00 00 1e f7");
-    expect(formatHex(encodeSetEqMode(CHANNEL_INPUT_A, EQ_MODE.peq7))).toBe("f0 12 00 25 00 00 00 00 00 00 00 01 f7");
-    expect(formatHex(encodeSetPeqBand(CHANNEL_INPUT_A, 6, { ...peq, type: 0x02 }))).toBe("f0 12 00 05 00 06 00 02 04 4c 07 18 f7");
+    expect(hex(geqBand(CHANNEL_INPUT_A, 2, 3))).toBe("f0 12 00 05 00 02 00 00 00 00 00 1e f7");
+    expect(hex(geqBand(CHANNEL_INPUT_A, 14, 3))).toBe("f0 12 00 05 00 0e 00 00 00 00 00 1e f7");
+    expect(hex(eqMode(CHANNEL_INPUT_A, EQ_MODE.peq7))).toBe("f0 12 00 25 00 00 00 00 00 00 00 01 f7");
+    expect(hex(peqBand(CHANNEL_INPUT_A, 6, { ...peq, type: 0x02 }))).toBe("f0 12 00 05 00 06 00 02 04 4c 07 18 f7");
   });
 
   it("input B: Sel EQ, band bypass — _166, _167", () => {
-    expect(formatHex(encodeSetEqMode(CHANNEL_INPUT_B, EQ_MODE.peq7))).toBe("f0 12 00 25 01 00 00 00 00 00 00 01 f7");
-    expect(formatHex(encodeSetPeqBand(CHANNEL_INPUT_B, 0, { type: 0x01, frequencyHz: 1000, q: 1, dB: 0, bypassed: true }))).toBe(
+    expect(hex(eqMode(CHANNEL_INPUT_B, EQ_MODE.peq7))).toBe("f0 12 00 25 01 00 00 00 00 00 00 01 f7");
+    expect(hex(peqBand(CHANNEL_INPUT_B, 0, { type: 0x01, frequencyHz: 1000, q: 1, dB: 0, bypassed: true }))).toBe(
       "f0 12 00 05 01 00 01 01 03 e8 07 18 f7",
     );
   });
@@ -1313,19 +1297,19 @@ describe("the remaining coverage gaps — 2026-09-27_107…_204, read back in _1
 
 describe("input B EQ bands and crossover frequency 2 — 2026-09-27_210…_232, read back in _234", () => {
   it("writes input B's GEQ bands 2…15 and PEQ bands 2…7 with channel 01", () => {
-    expect(formatHex(encodeSetGeqBand(CHANNEL_INPUT_B, 1, 3))).toBe("f0 12 00 05 01 01 00 00 00 00 00 1e f7");
-    expect(formatHex(encodeSetGeqBand(CHANNEL_INPUT_B, 14, 3))).toBe("f0 12 00 05 01 0e 00 00 00 00 00 1e f7");
+    expect(hex(geqBand(CHANNEL_INPUT_B, 1, 3))).toBe("f0 12 00 05 01 01 00 00 00 00 00 1e f7");
+    expect(hex(geqBand(CHANNEL_INPUT_B, 14, 3))).toBe("f0 12 00 05 01 0e 00 00 00 00 00 1e f7");
     const peq = { type: 0x00, frequencyHz: 1100, q: 1, dB: 0, bypassed: false } as const;
-    expect(formatHex(encodeSetPeqBand(CHANNEL_INPUT_B, 1, peq))).toBe("f0 12 00 05 01 01 00 00 04 4c 07 18 f7");
-    expect(formatHex(encodeSetPeqBand(CHANNEL_INPUT_B, 6, { ...peq, type: 0x02 }))).toBe("f0 12 00 05 01 06 00 02 04 4c 07 18 f7");
+    expect(hex(peqBand(CHANNEL_INPUT_B, 1, peq))).toBe("f0 12 00 05 01 01 00 00 04 4c 07 18 f7");
+    expect(hex(peqBand(CHANNEL_INPUT_B, 6, { ...peq, type: 0x02 }))).toBe("f0 12 00 05 01 06 00 02 04 4c 07 18 f7");
     for (let b = 0; b < 15; b++) expect(locateAddress(0x00a8 + 0x14 + b)?.field?.evidence).toBe("verified");
     for (let b = 0; b < 7; b++) expect(locateAddress(0x00a8 + 0x23 + 5 * b)?.field?.evidence).toBe("verified");
   });
 
   it("writes frequency 2 of a Custom -24 filter at offsets 10-11 — _232", () => {
     expect(
-      formatHex(
-        encodeSetCrossover(CHANNEL_OUTPUT_BASE + 3, { filter: CROSSOVER_FILTER.highPass, type: 0x0b, q1: 0.4, frequency1Hz: 20, frequency2Hz: 21 }),
+      hex(
+        crossover(CHANNEL_OUTPUT_BASE + 3, { filter: CROSSOVER_FILTER.highPass, type: 0x0b, q1: 0.4, frequency1Hz: 20, frequency2Hz: 21 }),
       ),
     ).toBe("f0 12 00 04 05 00 00 14 0b 07 00 15 f7");
     expect(locateAddress(0x01b8 + 0x12)?.field?.evidence).toBe("verified");
@@ -1334,11 +1318,11 @@ describe("input B EQ bands and crossover frequency 2 — 2026-09-27_210…_232, 
 
 describe("input B feedback eliminator selector and clears — 2026-09-27_238…_240, read back in _242", () => {
   it("sends the selector and both clears with channel 01", () => {
-    expect(formatHex(encodeSetSubFbkSelector(CHANNEL_INPUT_B, SUB_FBK_SELECTOR.feedbackEliminator))).toBe(
+    expect(hex(subFbkSelector(CHANNEL_INPUT_B, SUB_FBK_SELECTOR.feedbackEliminator))).toBe(
       "f0 12 00 26 01 00 00 00 00 00 00 00 f7",
     );
-    expect(formatHex(encodeClearFeedbackNotches(CHANNEL_INPUT_B, FEEDBACK_CLEAR_SCOPE.live))).toBe("f0 12 00 35 01 00 00 00 00 00 00 00 f7");
-    expect(formatHex(encodeClearFeedbackNotches(CHANNEL_INPUT_B, FEEDBACK_CLEAR_SCOPE.liveAndFixed))).toBe(
+    expect(hex(clearNotches(CHANNEL_INPUT_B, FEEDBACK_CLEAR_SCOPE.live))).toBe("f0 12 00 35 01 00 00 00 00 00 00 00 f7");
+    expect(hex(clearNotches(CHANNEL_INPUT_B, FEEDBACK_CLEAR_SCOPE.liveAndFixed))).toBe(
       "f0 12 00 35 01 01 00 00 00 00 00 00 f7",
     );
   });

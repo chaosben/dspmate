@@ -11,7 +11,6 @@
 
 import type { Frame } from "./frame.ts";
 
-export const COMMAND_IMAGE_REQUEST = 0x27;
 export const COMMAND_IMAGE_BLOCK = 0x24;
 /** Bytes per full block; the last block is shorter. `probable` (one connect). */
 export const BLOCK_STRIDE = 50;

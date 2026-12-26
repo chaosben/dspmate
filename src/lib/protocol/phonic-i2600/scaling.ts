@@ -830,13 +830,3 @@ export const INPUT_SOURCE_LABELS = [
   "Pink Noise Generator",
   "Tone Generator",
 ] as const;
-
-/**
- * Input mode — `0x0279`, device-global, written only by the bulk download (`0x18`).
- *
- * `0` = `Dual Mono`, `1` = `Stereo` (2026-09-13_04, `_10`, read back in `_15` and `_17`). In
- * `Stereo` the *tool* writes both input channels for every input-side parameter — see
- * protocol/parameters.md. That is a fact about the tool's behaviour, not a
- * field of any frame, so nothing here encodes it.
- */
-export const INPUT_MODE_LABELS = ["Dual Mono", "Stereo"] as const;

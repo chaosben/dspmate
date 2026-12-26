@@ -5,9 +5,9 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { hex, writeByte } from "./request-fixtures.ts";
 import { formatHex, parseHex } from "../hex.ts";
 import { decodeFrame, type Frame } from "./frame.ts";
-import { encodeRecallPreset, encodeWriteByte } from "./commands.ts";
 import { decodeTransaction } from "./transaction.ts";
 
 function frame(hex: string): Frame {
@@ -229,7 +229,7 @@ describe("0x1b recall preset — 2026-09-27_89, read back in _91", () => {
     if (!result.ok || result.value.kind !== "recall-preset") return;
     expect(result.value.index).toBe(1);
     expect(result.value.acknowledged).toBe(true);
-    expect(formatHex(encodeRecallPreset(1))).toBe("f0 12 00 1b 01 00 00 00 00 00 00 00 f7");
+    expect(hex({ kind: "recall", slot: 1 })).toBe("f0 12 00 1b 01 00 00 00 00 00 00 00 f7");
   });
 });
 
@@ -255,14 +255,14 @@ describe("0x11 write byte — Copy IN, 2026-09-27_66, _71, _74, read back in _76
     expect(result.value.address).toBe(0x00cf);
     expect(result.value.value).toBe(0x25);
     expect(result.value.acknowledged).toBe(true);
-    expect(formatHex(encodeWriteByte(0x00cf, 0x25))).toBe("f0 12 00 11 00 cf 00 00 25 00 00 00 f7");
+    expect(hex(writeByte(0x00cf, 0x25))).toBe("f0 12 00 11 00 cf 00 00 25 00 00 00 f7");
   });
 
   it("covers the unselected EQ block, byte by byte — _66 lines 465/533, _71 lines 452/480", () => {
-    expect(formatHex(encodeWriteByte(0x00cb, 0x01))).toBe("f0 12 00 11 00 cb 00 00 01 00 00 00 f7");
-    expect(formatHex(encodeWriteByte(0x00ed, 0x18))).toBe("f0 12 00 11 00 ed 00 00 18 00 00 00 f7");
-    expect(formatHex(encodeWriteByte(0x00bc, 0x18))).toBe("f0 12 00 11 00 bc 00 00 18 00 00 00 f7");
-    expect(formatHex(encodeWriteByte(0x00ca, 0x18))).toBe("f0 12 00 11 00 ca 00 00 18 00 00 00 f7");
+    expect(hex(writeByte(0x00cb, 0x01))).toBe("f0 12 00 11 00 cb 00 00 01 00 00 00 f7");
+    expect(hex(writeByte(0x00ed, 0x18))).toBe("f0 12 00 11 00 ed 00 00 18 00 00 00 f7");
+    expect(hex(writeByte(0x00bc, 0x18))).toBe("f0 12 00 11 00 bc 00 00 18 00 00 00 f7");
+    expect(hex(writeByte(0x00ca, 0x18))).toBe("f0 12 00 11 00 ca 00 00 18 00 00 00 f7");
   });
 
   it("is also what LOCK sends — 0x0017 to 01 and back, 2026-09-28_22 line 335, _27 line 351", () => {
@@ -270,8 +270,8 @@ describe("0x11 write byte — Copy IN, 2026-09-27_66, _71, _74, read back in _76
     const on = pair("f0 12 00 11 00 17 00 00 01 00 00 00 f7", "f0 12 00 11 00 17 00 00 01 00 00 00 f7");
     expect(on.ok && on.value.kind === "write-byte" && on.value.address).toBe(0x0017);
     expect(on.ok && on.value.kind === "write-byte" && on.value.value).toBe(0x01);
-    expect(formatHex(encodeWriteByte(0x0017, 0x01))).toBe("f0 12 00 11 00 17 00 00 01 00 00 00 f7");
-    expect(formatHex(encodeWriteByte(0x0017, 0x00))).toBe("f0 12 00 11 00 17 00 00 00 00 00 00 f7");
+    expect(hex(writeByte(0x0017, 0x01))).toBe("f0 12 00 11 00 17 00 00 01 00 00 00 f7");
+    expect(hex(writeByte(0x0017, 0x00))).toBe("f0 12 00 11 00 17 00 00 00 00 00 00 f7");
   });
 
   it("carries the password and the system lock — 2026-09-28_57 line 10, _61 line 10, _68 line 10", () => {
@@ -279,8 +279,8 @@ describe("0x11 write byte — Copy IN, 2026-09-27_66, _71, _74, read back in _76
     const digit = pair("f0 12 00 11 00 18 00 00 02 00 00 00 f7", "f0 12 00 11 00 18 00 00 02 00 00 00 f7");
     expect(digit.ok && digit.value.kind === "write-byte" && digit.value.address).toBe(0x0018);
     expect(digit.ok && digit.value.kind === "write-byte" && digit.value.value).toBe(0x02);
-    expect(formatHex(encodeWriteByte(0x0016, 0x01))).toBe("f0 12 00 11 00 16 00 00 01 00 00 00 f7");
-    expect(formatHex(encodeWriteByte(0x0016, 0x00))).toBe("f0 12 00 11 00 16 00 00 00 00 00 00 f7");
+    expect(hex(writeByte(0x0016, 0x01))).toBe("f0 12 00 11 00 16 00 00 01 00 00 00 f7");
+    expect(hex(writeByte(0x0016, 0x00))).toBe("f0 12 00 11 00 16 00 00 00 00 00 00 f7");
   });
 
   it("refuses a frame whose unobserved bytes are not zero", () => {

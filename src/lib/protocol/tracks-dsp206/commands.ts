@@ -17,7 +17,6 @@
  */
 
 import { fail, ok, type Result } from "../result.ts";
-import { formatHex } from "../hex.ts";
 import { checksumOf, DLE, ETX, REPORT_LENGTH, STX, type Frame } from "./frame.ts";
 import { DELAY, EQ_GAIN, FREQUENCY_INDEX_MAX, GAIN_RAW_MAX, CROSSPOINT_RAW_MAX, PEQ_Q_INDEX_MAX } from "./scaling.ts";
 
@@ -25,11 +24,7 @@ import { DELAY, EQ_GAIN, FREQUENCY_INDEX_MAX, GAIN_RAW_MAX, CROSSPOINT_RAW_MAX, 
 
 /** Channel byte → name (frames.md, "Channel byte"): `00` InA, `01` InB, `02`…`07` Out1…Out6. */
 export const CHANNEL_NAMES = ["InA", "InB", "Out1", "Out2", "Out3", "Out4", "Out5", "Out6"] as const;
-export type ChannelName = (typeof CHANNEL_NAMES)[number];
-export const INPUT_CHANNELS = [0, 1] as const;
-export const OUTPUT_CHANNELS = [2, 3, 4, 5, 6, 7] as const;
 export const isInput = (channel: number): boolean => channel === 0 || channel === 1;
-export const isOutput = (channel: number): boolean => channel >= 2 && channel <= 7;
 
 /** Bands per channel side: inputs 8, outputs 9 (tool display). */
 export const PEQ_BANDS_INPUT = 8;
@@ -254,9 +249,4 @@ export function encodeRequest(request: Request, deviceId = DEFAULT_DEVICE_ID): U
   const problem = crossCheck(request);
   if (problem !== undefined) throw new RangeError(`${request.kind}: ${problem}`);
   return encodeFrame(layout.command, data, deviceId);
-}
-
-/** `formatHex` of a request's frame — the form a golden test compares against a capture line. */
-export function requestHex(request: Request): string {
-  return formatHex(encodeRequest(request));
 }

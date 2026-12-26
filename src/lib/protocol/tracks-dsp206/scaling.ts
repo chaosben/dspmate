@@ -107,7 +107,6 @@ export const FILTER_SLOPES = [
   "BW -6", "BL -6", "BW -12", "BL -12", "LK -12", "BW -18", "BL -18", "BW -24", "BL -24", "LK -24",
   "BW -30", "BL -30", "BW -36", "BL -36", "LK -36", "BW -42", "BL -42", "BW -48", "BL -48", "LK -48",
 ] as const;
-export const FILTER_BYPASSED = 0;
 
 // --- dynamics -----------------------------------------------------------------------------------
 
@@ -140,9 +139,6 @@ export const COMPRESSOR_RATIO_LABELS = [
 ] as const;
 
 // --- test tone and GEQ band centres -------------------------------------------------------------
-
-/** Test tone generator mode, `39 <mode> …`. */
-export const TEST_TONE_MODES = ["Analog Input", "Pink Noise", "White Noise", "Sine Wave"] as const;
 
 /**
  * The 31 ISO third-octave centres in Hz — the test tone's frequency list (`39 … <index>`) and the GEQ's

@@ -8,7 +8,7 @@
  * The device's state (`state.ts`), the raw requests (`requests.ts`), what a request does to the state
  * (`apply.ts`), which requests turn one state into another (`plan.ts`) and the canonical blocks
  * (`blocks.ts`) make up the driver (`driver.ts`). The
- * physical-value encoders in `commands.ts` and the transaction decoder serve the author's analysis tools.
+ * transaction decoder (`transaction.ts`) also serves the author's analysis tools.
  */
 
 export * from "./frame.ts";

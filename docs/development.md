@@ -47,7 +47,7 @@ notes are not part of this repository, but comments, tests and profiles name the
 |---|---|
 | `2026-10-01_22`, `captures/…`, a bare `_22` | a recording: day and running number |
 | `manual.md`, `[Manual p. 12]` | the manufacturer's manual |
-| `parameters.md`, `frames.md`, `open.md` | the analysis notes |
+| `parameters.md`, `frames.md`, `open.md`, `history.md` | the analysis notes |
 | `H12`, `A35`, `I-6` | a hypothesis, or a contradiction in a manual, numbered in those notes |
 | `verified`, `probable`, `manual`, `guess`, `unknown` | how sure a fact is; `verified` was seen in at least two recordings |
 
