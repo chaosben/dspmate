@@ -344,6 +344,7 @@ export class DeviceSession {
     for (const [path, holder] of this.#owners) if (holder === owner) this.#owners.delete(path);
     this.#notify();
   }
+  get reserved(): boolean { return this.#owners.size > 0; }
   ownerOf(path: BlockPath): Owner { return this.#owners.get(path) ?? USER; }
 
   setMetering(on: boolean): void {

@@ -28,6 +28,18 @@ The pictures show the demo.
 4. Save the unit's settings to a file first (*Presets* → *Save to a file*).
 5. Press **Disconnect** before you close the page.
 
+## Live signal and ring-out
+
+An audio interface that listens in at the unit's inputs through Y cables adds two things:
+
+- **Live signal**: the spectrum in front of the unit stands behind the curve of every equalizer.
+- **Ring-out** (*Assistants*): DSPMate raises the outputs step by step, notices which frequency begins to feed back, pulls the level down and sets a
+  narrow filter. It only cuts, uses free bands only, and puts the outputs back in the end. **So far it has been tried in a simulated room only**, not
+  yet with loudspeakers.
+
+Use balanced line inputs, and switch **phantom power on the audio interface off** before you plug in the Y cable: it would reach the mixer's output and
+the unit's input. On the mixer it stays on for the microphones. The demo has a simulated room for both.
+
 ## Your unit is missing?
 
 Every unit has to be examined on the bench before DSPMate can support it. If you are a manufacturer or an owner and would like to lend one, please

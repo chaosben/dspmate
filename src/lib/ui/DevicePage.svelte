@@ -2,6 +2,7 @@
   import type { StripRef } from "../protocol/driver.ts";
   import type { DeviceProfile } from "../profiles/types.ts";
   import AppHeader from "./AppHeader.svelte";
+  import AssistantsPage from "./AssistantsPage.svelte";
   import { device } from "./device.svelte.ts";
   import { locale } from "./locale.svelte.ts";
   import MixerPage from "./MixerPage.svelte";
@@ -11,12 +12,13 @@
 
   let { profile }: { profile: DeviceProfile } = $props();
 
-  const PAGES = [["mixer", "channels"], ["presets", "presets"], ["system", "devicePage"]] as const;
+  const PAGES = [["mixer", "channels"], ["presets", "presets"], ["assistants", "assistants"], ["system", "devicePage"]] as const;
   let page = $state<(typeof PAGES)[number][0]>("mixer");
+  let assistant = $state.raw<string>();
   let strip = $state.raw<StripRef>({ side: "input", index: 0 });
   let recent = $state.raw<readonly string[]>([]);
 
-  const status = $derived(locale.t(device.phase.kind === "lost" ? "lost" : device.busy ? "working" : device.pending ? "sending" : "synced"));
+  const status = $derived(locale.t(device.phase.kind === "lost" ? "lost" : device.reserved ? "assistantRuns" : device.busy ? "working" : device.pending ? "sending" : "synced"));
 
   function shortcut(event: KeyboardEvent): void {
     if (!(event.ctrlKey || event.metaKey) || event.target instanceof HTMLInputElement) return;
@@ -48,7 +50,7 @@
     {/if}
     <div role="tablist" class="tabs tabs-border">
       {#each PAGES as [id, label] (id)}
-        <button role="tab" class={["tab h-9", page === id && "tab-active"]} aria-selected={page === id} onclick={() => (page = id)}>{locale.t(label)}</button>
+        <button role="tab" class={["tab h-9", page === id && "tab-active"]} aria-selected={page === id} disabled={device.reserved && page !== id} onclick={() => (page = id)}>{locale.t(label)}</button>
       {/each}
     </div>
     <div class="ml-auto flex items-center gap-1">
@@ -71,7 +73,7 @@
       <button class="btn btn-square btn-ghost btn-sm" aria-label={locale.t("refresh")} title={locale.t("refresh")} disabled={!device.editable} onclick={() => device.refresh()}
         ><span class="icon-[material-symbols-light--refresh] size-6"></span></button
       >
-      <button class="btn btn-square btn-ghost btn-sm" aria-label={locale.t("disconnect")} title={locale.t("disconnect")} onclick={() => device.disconnect()}><span class="icon-[material-symbols-light--logout] size-6"></span></button>
+      <button class="btn btn-square btn-ghost btn-sm" aria-label={locale.t("disconnect")} title={locale.t("disconnect")} disabled={device.reserved} onclick={() => device.disconnect()}><span class="icon-[material-symbols-light--logout] size-6"></span></button>
     </div>
   </AppHeader>
 
@@ -93,7 +95,7 @@
     {:else}
       <div class="min-h-0 flex-1 overflow-y-auto p-4">
         <div class="mx-auto flex w-full max-w-7xl flex-col gap-4">
-          {#if page === "presets"}<PresetsPage {profile} />{:else}<SystemPage {profile} />{/if}
+          {#if page === "presets"}<PresetsPage {profile} />{:else if page === "assistants"}<AssistantsPage {profile} bind:open={assistant} />{:else}<SystemPage {profile} />{/if}
         </div>
       </div>
     {/if}

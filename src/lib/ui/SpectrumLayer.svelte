@@ -84,6 +84,8 @@
       context.font = "11px sans-serif";
       context.textAlign = "center";
       context.globalAlpha = 1;
+      // the accent colour is too pale for text on a light ground
+      context.fillStyle = getComputedStyle(canvas.parentElement ?? canvas).color;
       const written: number[] = [];
       for (const { frequency, db } of peaksOf(spectrum, { ...LABEL_SEARCH, lowHz: low, highHz: high })) {
         if (written.length === LABELS) break;

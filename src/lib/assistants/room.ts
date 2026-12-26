@@ -68,6 +68,12 @@ export function openRoom({ profile, view, filters, modes = DEMO_MODES, extra, no
       .map(({ db }) => db + gainOf(state, `out.${output}`)));
     return Math.max(-200, ...ways) + gainOf(state, `in.${input}`) + filters(state, input, frequency);
   };
+  let known: { readonly state: CanonicalState; readonly over: readonly number[] } | undefined;
+  /** Beyond its limit, per mode; computed anew only when a setting has changed. */
+  const excess = (state: CanonicalState): readonly number[] => {
+    if (known?.state !== state) known = { state, over: present.map((mode, n) => amplification(state, mode) - (threshold[n] ?? 0)) };
+    return known.over;
+  };
   const first = view();
   const threshold = present.map((mode) => amplification(first, mode) + mode.marginDb);
   const levels = present.map(() => QUIET_DB);
@@ -81,7 +87,7 @@ export function openRoom({ profile, view, filters, modes = DEMO_MODES, extra, no
   let listeners: (() => void)[] = [];
 
   function step(): void {
-    const state = view();
+    const over = excess(view());
     const seconds = Date.now() / 1000;
     const start = 2 * LONGEST - STEP;
     for (const buffer of buffers) {
@@ -89,9 +95,8 @@ export function openRoom({ profile, view, filters, modes = DEMO_MODES, extra, no
       buffer.fill(0, start);
     }
     present.forEach((mode, n) => {
-      const over = amplification(state, mode) - (threshold[n] ?? 0);
       const from = levels[n] ?? QUIET_DB;
-      const to = Math.min(FULL_DB, Math.max(QUIET_DB, from + (over * STEP * 1000) / RATE / mode.loopMs));
+      const to = Math.min(FULL_DB, Math.max(QUIET_DB, from + ((over[n] ?? 0) * STEP * 1000) / RATE / mode.loopMs));
       levels[n] = to;
       const buffer = buffers[mode.input];
       if (buffer === undefined || (from === QUIET_DB && to === QUIET_DB)) return;

@@ -93,7 +93,7 @@
       {/each}
       {#if live}
         {#each LINES_LIVE as db (db)}
-          <text x={PAD.left + inner + 5} y={PAD.top + (db / SPECTRUM_DB) * tall + 4} class="fill-info text-[11px]" aria-hidden="true">{db}</text>
+          <text x={PAD.left + inner + 5} y={PAD.top + (db / SPECTRUM_DB) * tall + 4} class="fill-base-content/70 text-[11px]" aria-hidden="true">{db}</text>
         {/each}
       {/if}
       <svg x="0" y="0" {width} height={PAD.top + tall}>
@@ -126,9 +126,9 @@
     </svg>
   </div>
   <figcaption class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/70">
-    <span>{locale.t("approximate")}{#if handles.length > 0}&nbsp;{locale.t("dragPoints")}{/if}</span>
+    <span>{locale.t("approximate")}{#if handles.length > 0 && device.editable}&nbsp;{locale.t("dragPoints")}{/if}</span>
     {#if live}
-      <span class="text-info">{locale.t("liveHint")}</span>
+      <span class="flex items-center gap-1.5"><span class="size-2.5 rounded-selector bg-info"></span>{locale.t("liveHint")}</span>
       <span class="join ml-auto" role="group" aria-label={locale.t("liveSignal")}>
         {#each ["fine", "thirds"] as const as style (style)}
           <button class={["btn join-item btn-xs", soundCard.style === style && "btn-primary"]} aria-pressed={soundCard.style === style} onclick={() => soundCard.show(style)}>{locale.t(`spectrum.${style}`)}</button>

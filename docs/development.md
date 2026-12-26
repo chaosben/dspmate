@@ -25,6 +25,8 @@ The layers in `src/lib`, from the inside out. An inner layer knows nothing of an
 | `transport/` | bytes in and out: Web Serial, WebHID, replay for tests |
 | `session/` | an open connection: queue, re-reading, undo, reconnecting; also the settings file and its transfer between models |
 | `analysis/` | audio samples in, findings out |
+| `audio/` | the browser's audio inputs and outputs |
+| `assistants/` | guided automatics on top of `session/` and `analysis/`; `room.ts` is the simulated room of the demo and the tests |
 | `ui/` | Svelte components, generated from profile and state; all texts in `messages.ts` and `labels.ts` |
 | `bench/` | remote control of the page, development server only |
 
@@ -63,7 +65,9 @@ The tests quote the recorded bytes themselves, so they need none of these files.
 - **Audio check**: open the page with `#audio`. With an audio interface looped through the unit it measures whether the browser leaves the
   signal alone and how loudly a change of a setting clicks. Phantom power and direct monitoring off.
 
-Both end in a report that can be saved and attached to an issue. It is the most useful thing to send about a firmware version not tested yet.
+- **Ring-out**: not yet tried with loudspeakers. Start with a wanted reserve of 3 dB, low volume and a hand on the mixer.
+
+The first two end in a report that can be saved and attached to an issue. It is the most useful thing to send about a firmware version not tested yet.
 
 What is known of the two units:
 
@@ -75,6 +79,21 @@ What is known of the two units:
 - A minimised window slows the level meters to one reading a second. The connection holds.
 
 `?anyport` in the address (before a `#`) offers every serial port instead of the i2600's kind of adapter only.
+
+## How the ring-out works
+
+`assistants/ring-out.ts` is a state machine that `tick` moves on, some 25 times a second. It holds every block of the unit while it runs, so nothing else
+can change it, and all its changes are one undo step.
+
+1. The outputs rise by 1 dB, by 0.5 dB while a tone is already growing, and the assistant listens after each step.
+2. `analysis/ringing.ts` follows every narrow tone. One that stays on its frequency, grows evenly and has no overtones is a suspect.
+3. The level goes down by 6 dB at once. A tone that dies away then came from the loudspeakers and gets a cut of 3 dB; the next time it is made deeper, down to
+   −12 dB, then wider. A tone that goes on sounding, even with the outputs 6 dB below their start level, is somebody's note and is spared. The cut goes to the input
+   where the tone is strongest, and to others only where it stands out as a narrow peak too: speech may be just as loud at that frequency.
+4. If it keeps growing even then, the inputs are muted and the run ends.
+
+The start levels are kept in the browser's storage during a run. If the link breaks, the next connection to the same model lowers the outputs first.
+All limits stand in `RING_OUT` and `RINGING`. They were chosen with simulated signals.
 
 ## Remote control
 

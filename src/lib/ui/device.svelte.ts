@@ -80,7 +80,14 @@ class Device {
   #noticeId = 0;
 
   readonly blocks: ReadonlyMap<BlockPath, DescribedBlock> = $derived(new Map(this.profile === undefined ? [] : describedBlocks(this.profile).map((block) => [block.path, block])));
-  readonly editable: boolean = $derived(this.phase.kind === "open" && !this.busy);
+  /** An assistant has the unit for itself. */
+  reserved = $state(false);
+  readonly editable: boolean = $derived(this.phase.kind === "open" && !this.busy && !this.reserved);
+
+  /** A connection has just been opened. */
+  onOpened: (session: DeviceSession) => void = () => {};
+  /** The user is about to end the connection: the last moment to send something. */
+  onLeaving: () => void = () => {};
 
   // --- reading ------------------------------------------------------------------------------------
 
@@ -195,6 +202,7 @@ class Device {
     session.setMetering(true);
     this.phase = { kind: "open" };
     this.#sync(session);
+    this.onOpened(session);
   }
 
   #sync(session: DeviceSession): void {
@@ -206,6 +214,7 @@ class Device {
     this.meters = session.meters;
     this.pending = session.pending;
     this.busy = session.status === "busy";
+    this.reserved = session.reserved;
     this.canUndo = session.canUndo;
     this.canRedo = session.canRedo;
     if (session.notice !== undefined && session.notice !== this.#shownNotice) this.#complain(session.notice);
@@ -250,6 +259,7 @@ class Device {
   }
 
   async disconnect(): Promise<void> {
+    this.onLeaving();
     this.#retry?.abort();
     const session = this.#session;
     this.#leave();
@@ -297,6 +307,7 @@ class Device {
     this.meters = NO_METERS;
     this.demo = false;
     this.busy = false;
+    this.reserved = false;
     this.pending = false;
     this.notices = [];
     this.phase = { kind: "choose" };
