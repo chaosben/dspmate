@@ -1,0 +1,40 @@
+{
+  "name": "@dspmate/app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Configure audio DSPs of different manufacturers in the browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
+  },
+  "devDependencies": {
+    "@iconify-json/material-symbols-light": "^1.2.104",
+    "@iconify/tailwind4": "1.0.6",
+    "@sveltejs/ts-content-mapper": "^0.2.2",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/w3c-web-hid": "^1.0.7",
+    "@types/w3c-web-serial": "^1.0.9",
+    "daisyui": "^5.8.3",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^4.1.11"
+  },
+  "license": "MIT",
+  "homepage": "https://dspmate.theunknownones.net",
+  "author": "Benjamin Schwarze",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChaosBen/dspmate.git"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}
