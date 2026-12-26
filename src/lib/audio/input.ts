@@ -4,20 +4,18 @@
  */
 
 import { levelOf, strongestFrequency, type Reading } from "../analysis/level.ts";
+import { LONGEST, type SampleSource } from "../analysis/source.ts";
 
-export interface AudioInput {
+export interface AudioInput extends SampleSource {
   /** What the browser says it applied — kept for the report. */
   readonly settings: MediaTrackSettings;
-  readonly label: string;
-  readonly channelCount: number;
-  readonly sampleRate: number;
   /** The newest window of each channel. */
   read(): readonly Reading[];
-  onEnded(listener: () => void): void;
-  close(): Promise<void>;
 }
 
-const FFT_SIZE = 16384;
+const FFT_SIZE = LONGEST;
+/** More than any interface has: the browser settles for what is there. */
+const ALL_CHANNELS = 32;
 
 export interface AudioDevices {
   readonly inputs: readonly MediaDeviceInfo[];
@@ -48,7 +46,7 @@ export async function openAudioInput(deviceId: string | undefined): Promise<Audi
       echoCancellation: false,
       noiseSuppression: false,
       autoGainControl: false,
-      channelCount: { ideal: 2 },
+      channelCount: { ideal: ALL_CHANNELS },
     },
   });
   const [track] = stream.getAudioTracks();
@@ -79,6 +77,16 @@ export async function openAudioInput(deviceId: string | undefined): Promise<Audi
         analyser.getFloatFrequencyData(spectrum);
         return { ...levelOf(samples), frequencyHz: strongestFrequency(spectrum, context.sampleRate) };
       }),
+    newest(channel, length) {
+      const at = channels[channel];
+      if (at === undefined) throw new RangeError(`there is no channel ${channel + 1}`);
+      // a shorter array would get the oldest samples of the window, not the newest
+      at.analyser.getFloatTimeDomainData(at.samples);
+      return at.samples.subarray(FFT_SIZE - length);
+    },
+    get time() {
+      return context.currentTime;
+    },
     onEnded: (listener) => track.addEventListener("ended", listener, { once: true }),
     async close() {
       track.stop();

@@ -83,7 +83,7 @@
       {#each shown as id (id)}
         {const slot = $derived(chain.find((entry) => blockOf(entry).id === id))}
         {#if slot !== undefined}
-          <BlockPanel {slot} {strip} {prefix} />
+          <BlockPanel {profile} {slot} {strip} {at} />
         {:else}
           <div class="min-w-0 flex-1"><RoutingEditor {profile} output={at.index} /></div>
         {/if}

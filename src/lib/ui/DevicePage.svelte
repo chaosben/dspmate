@@ -6,6 +6,7 @@
   import { locale } from "./locale.svelte.ts";
   import MixerPage from "./MixerPage.svelte";
   import PresetsPage from "./PresetsPage.svelte";
+  import SoundCard from "./SoundCard.svelte";
   import SystemPage from "./SystemPage.svelte";
 
   let { profile }: { profile: DeviceProfile } = $props();
@@ -60,6 +61,7 @@
         <span class={["status", device.phase.kind === "lost" ? "status-error" : device.pending || device.busy ? "status-warning" : "status-success"]}></span>
         <span class="max-2xl:sr-only">{status}</span>
       </span>
+      <SoundCard {profile} />
       <button class="btn btn-square btn-ghost btn-sm" aria-label={locale.t("undo")} title={locale.t("undo")} disabled={!device.editable || !device.canUndo} onclick={() => device.undo()}
         ><span class="icon-[material-symbols-light--undo] size-6"></span></button
       >

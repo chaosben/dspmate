@@ -135,6 +135,9 @@ export function demoDevice(profile: DeviceProfile, real: AnyDriver, lock: DemoLo
   return { driver, link };
 }
 
+/** An invented programme's level on an input at a moment, in dB around its middle. Each input has its own rhythm. */
+export const demoProgramme = (input: number, seconds: number): number => 5 * Math.sin(seconds * (2.1 + 0.8 * input) + input) + 4 * Math.sin(seconds * (5.3 - 1.7 * input) + 2 * input);
+
 /** Invented levels that follow the faders, mutes and routing, so the overview has something to show. */
 function levels(profile: DeviceProfile, view: CanonicalState): MeterReading {
   const { scale, limiting, clipping } = profile.meters;
@@ -145,7 +148,7 @@ function levels(profile: DeviceProfile, view: CanonicalState): MeterReading {
     return typeof value === "number" ? value : 0;
   };
   const heard = (strip: string, level: number | null): number | null => (level === null || view[`${strip}.mute`]?.["muted"] === true ? null : level + number(`${strip}.gain`, "gain"));
-  const played = inputs.map((_, n) => heard(`in.${n}`, scale.max - 24 + 5 * Math.sin(now * 2.1 + n) + 4 * Math.sin(now * 7.3 + 2 * n) + 3 * Math.random()));
+  const played = inputs.map((_, n) => heard(`in.${n}`, scale.max - 24 + demoProgramme(n, now) + 3 * Math.random()));
   const loudest = (entries: readonly (number | null)[]): number | null => entries.reduce((a, b) => (a === null ? b : b === null ? a : Math.max(a, b)), null);
   const sent = outputs.map((_, k) => {
     const chosen = view[`matrix.${k}`]?.["sources"];

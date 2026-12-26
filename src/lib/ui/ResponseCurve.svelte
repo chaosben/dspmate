@@ -1,14 +1,27 @@
 <script lang="ts">
+  import type { SignalPath } from "../assistants/signal-path.ts";
   import { nearest, stepped, type BlockPath } from "../catalogue/index.ts";
   import { device } from "./device.svelte.ts";
   import { locale } from "./locale.svelte.ts";
   import { summed, type Response } from "./response.ts";
+  import { soundCard } from "./sound-card.svelte.ts";
+  import { SPECTRUM_DB } from "./spectrum-scale.ts";
+  import SpectrumLayer from "./SpectrumLayer.svelte";
   import type { CurvePart } from "./strip-view.ts";
   import { wheelSteps } from "./wheel.ts";
 
-  let { parts, selected = $bindable() }: { parts: readonly CurvePart[]; selected: BlockPath | undefined } = $props();
+  interface Props {
+    parts: readonly CurvePart[];
+    selected: BlockPath | undefined;
+    /** Whose live signal stands behind the curve. */
+    paths: readonly SignalPath[];
+  }
+  let { parts, selected = $bindable(), paths }: Props = $props();
 
-  const PAD = { left: 34, right: 10, top: 8, bottom: 20 };
+  const live = $derived(soundCard.hears(paths));
+  /** The live signal has a scale of its own on the right. */
+  const PAD = $derived({ left: 34, right: live ? 30 : 10, top: 8, bottom: 20 });
+  const LINES_LIVE = [0, -30, -60, SPECTRUM_DB];
   const [LOW, HIGH] = [20, 20000];
   const RANGE_DB = 18;
   let width = $state(800);
@@ -67,6 +80,7 @@
 
 <figure class="flex min-h-60 min-w-0 short:min-h-40 flex-1 flex-col gap-1">
   <div class="relative min-h-0 w-full flex-1 overflow-hidden rounded-box bg-base-300" bind:clientWidth={width} bind:clientHeight={height}>
+    {#if live}<SpectrumLayer {paths} {width} {height} left={PAD.left} top={PAD.top} {inner} {tall} low={LOW} high={HIGH} />{/if}
     <!-- out of the flow, or its own height would keep the box from shrinking -->
     <svg {width} {height} role="img" aria-label={locale.t("curve")} class="absolute inset-0 block">
       {#each LINES_HZ as hz (hz)}
@@ -77,6 +91,11 @@
         <line x1={PAD.left} x2={PAD.left + inner} y1={yOf(db)} y2={yOf(db)} class={db === 0 ? "stroke-base-content/40" : "stroke-base-content/15"} />
         <text x={PAD.left - 6} y={yOf(db) + 4} text-anchor="end" class="fill-base-content/70 text-[11px]">{db > 0 ? `+${db}` : db}</text>
       {/each}
+      {#if live}
+        {#each LINES_LIVE as db (db)}
+          <text x={PAD.left + inner + 5} y={PAD.top + (db / SPECTRUM_DB) * tall + 4} class="fill-info text-[11px]" aria-hidden="true">{db}</text>
+        {/each}
+      {/if}
       <svg x="0" y="0" {width} height={PAD.top + tall}>
         {#if single !== undefined}
           <path d="{line(single.response)}L{PAD.left + inner} {yOf(0)}L{PAD.left} {yOf(0)}Z" class="fill-primary/20" />
@@ -106,5 +125,15 @@
       {/each}
     </svg>
   </div>
-  <figcaption class="text-xs text-base-content/70">{locale.t("approximate")}{#if handles.length > 0}&nbsp;{locale.t("dragPoints")}{/if}</figcaption>
+  <figcaption class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/70">
+    <span>{locale.t("approximate")}{#if handles.length > 0}&nbsp;{locale.t("dragPoints")}{/if}</span>
+    {#if live}
+      <span class="text-info">{locale.t("liveHint")}</span>
+      <span class="join ml-auto" role="group" aria-label={locale.t("liveSignal")}>
+        {#each ["fine", "thirds"] as const as style (style)}
+          <button class={["btn join-item btn-xs", soundCard.style === style && "btn-primary"]} aria-pressed={soundCard.style === style} onclick={() => soundCard.show(style)}>{locale.t(`spectrum.${style}`)}</button>
+        {/each}
+      </span>
+    {/if}
+  </figcaption>
 </figure>
