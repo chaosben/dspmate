@@ -1,5 +1,5 @@
 /**
- * Rings out a sound system: raises the outputs step by step, listens in front of the unit, and puts a narrow cut
+ * Rings out a sound system: raises the outputs step by step, listens in front of the unit or in the room, and puts a narrow cut
  * where feedback begins. It only cuts, uses only bands that do nothing, and ends with the outputs where they were.
  *
  * Driven from outside by `tick`, some 25 times a second. It reaches the unit through the session only.
@@ -13,6 +13,7 @@ import { SpectrumAnalyser, type Spectrum } from "../analysis/spectrum.ts";
 import type { BlockInstance, DeviceProfile, Items, Slot } from "../profiles/types.ts";
 import { describedBlocks } from "../profiles/walk.ts";
 import type { DeviceSession } from "../session/device-session.ts";
+import type { Listening } from "./signal-path.ts";
 
 export const RING_OUT = {
   owner: "ring-out",
@@ -32,6 +33,8 @@ export const RING_OUT = {
   resumeDb: 3,
   decayMs: 1200,
   decayDb: 10,
+  /** In the room every sound gets quieter with the outputs. Feedback falls by this much more than they were lowered. */
+  beyondDb: 6,
   /** A tone that has outgrown its finding by this while everything was pulled down is out of control. */
   runawayDb: 3,
   ignoreMs: 10_000,
@@ -244,26 +247,26 @@ const FINE_S = 0.34;
 export interface RingOutOptions extends RingOutSetup {
   readonly session: DeviceSession;
   readonly source: SampleSource;
-  /** Per input of the unit: the channel of the source that carries it. */
-  readonly wiring: readonly (number | undefined)[];
+  readonly listening: Listening;
   /** Milliseconds. */
   readonly now?: () => number;
   /** Told the start gains before the first raise, and `undefined` once the outputs are back. */
   readonly keep?: (start: Readonly<Record<BlockPath, number>> | undefined) => void;
 }
 
-/** A finding and the input it was made on. */
-type Heard = Finding & { readonly input: number };
+/** A finding and where it was made. */
+type Heard = Finding & { readonly ear: Ear };
 
 interface Ear {
-  readonly input: number;
+  /** One in front of the unit, all of them in the room: there nothing tells where a tone came in. */
+  readonly inputs: readonly number[];
   readonly channel: number;
   readonly detector: RingingDetector;
   fast: Spectrum;
 }
 interface Tone {
   frequency: number;
-  readonly inputs: readonly number[];
+  readonly ears: readonly Ear[];
   readonly raiseDb: number;
   readonly foundDb: number;
   peakDb: number;
@@ -301,7 +304,7 @@ export class RingOut {
 
   /** Begins at once: takes the unit for itself and gets the equalizers ready. */
   constructor(options: RingOutOptions) {
-    const { session, source, wiring, inputs, outputs, now = () => performance.now() } = options;
+    const { session, source, listening, inputs, outputs, now = () => performance.now() } = options;
     this.#options = options;
     this.#profile = session.profile;
     this.#now = now;
@@ -313,10 +316,14 @@ export class RingOut {
     this.#ceilingDb = ceilingOf(session.profile, view, outputs);
     this.#fast = new SpectrumAnalyser(windowLength(FAST_S, source.sampleRate));
     this.#fine = new SpectrumAnalyser(windowLength(FINE_S, source.sampleRate));
-    this.#ears = inputs.flatMap((input) => {
-      const channel = wiring[input];
-      return channel === undefined ? [] : [{ input, channel, detector: new RingingDetector(), fast: this.#listen(this.#fast, channel) }];
-    });
+    const ear = (channel: number, of: readonly number[]): Ear => ({ inputs: of, channel, detector: new RingingDetector(), fast: this.#listen(this.#fast, channel) });
+    if (listening.at === "room") this.#ears = inputs.length === 0 ? [] : [ear(listening.channel, inputs)];
+    else {
+      this.#ears = inputs.flatMap((input) => {
+        const channel = listening.wiring[input];
+        return channel === undefined ? [] : [ear(channel, [input])];
+      });
+    }
     const touched = [
       ...outputs.map((output) => `out.${output}.gain`),
       ...describedBlocks(session.profile).map(({ path }) => path).filter((path) => /^in\.\d+\./.test(path) && !path.endsWith(".name")),
@@ -376,7 +383,7 @@ export class RingOut {
     const findings = this.#ears.flatMap((ear) => {
       ear.fast = this.#listen(this.#fast, ear.channel);
       const finding = ear.detector.feed(ear.fast, now, this.#ignored);
-      return finding === undefined ? [] : [{ ...finding, input: ear.input }];
+      return finding === undefined ? [] : [{ ...finding, ear }];
     }).sort((a, b) => b.db - a.db);
 
     switch (this.#phase) {
@@ -419,11 +426,11 @@ export class RingOut {
   /** Down at once; whether it was feedback shows in what the tone does then. */
   #pull(finding: Heard): void {
     // speech on another microphone may be just as loud at this frequency; the tone is there only if it stands out
-    const levels = this.#ears.filter(({ input, fast }) => input === finding.input || standsOut(fast, finding.frequency)).map(({ input, fast }) => ({ input, db: toneLevel(fast, finding.frequency) }));
+    const levels = this.#ears.filter((ear) => ear === finding.ear || standsOut(ear.fast, finding.frequency)).map((ear) => ({ ear, db: toneLevel(ear.fast, finding.frequency) }));
     const loudest = Math.max(...levels.map(({ db }) => db));
     this.#tone = {
       frequency: finding.frequency, raiseDb: this.#raise, foundDb: loudest, peakDb: loudest,
-      inputs: levels.filter(({ db }) => db >= loudest - RING_OUT.sharedDb).map(({ input }) => input),
+      ears: levels.filter(({ db }) => db >= loudest - RING_OUT.sharedDb).map(({ ear }) => ear),
     };
     this.#refine(this.#tone);
     const loud = finding.kind === "loud";
@@ -434,12 +441,14 @@ export class RingOut {
   #watching(now: number): void {
     const tone = this.#tone;
     if (tone === undefined) return this.#climb(this.#raise);
-    const level = Math.max(...this.#ears.filter(({ input }) => tone.inputs.includes(input)).map(({ fast }) => toneLevel(fast, tone.frequency)));
+    const level = Math.max(...tone.ears.map(({ fast }) => toneLevel(fast, tone.frequency)));
     if (level > tone.peakDb) {
       tone.peakDb = level;
       this.#refine(tone);
     }
-    if (level < Math.max(tone.peakDb - RING_OUT.decayDb, RINGING.floorDb)) {
+    const inRoom = this.#options.listening.at === "room";
+    const decay = inRoom ? Math.max(RING_OUT.decayDb, tone.raiseDb - this.#raise + RING_OUT.beyondDb) : RING_OUT.decayDb;
+    if (level < Math.max(tone.peakDb - decay, RINGING.floorDb)) {
       // a finding that rests on the first moments of a tone may name it before it has risen far
       if (this.#since !== undefined) this.#filter(tone);
       return;
@@ -455,7 +464,9 @@ export class RingOut {
       this.#change(this.#options.inputs.map((input) => ({ path: `in.${input}.mute`, values: { muted: true } })), true);
       return this.#finish("stubborn");
     }
-    // it sounds without the loudspeakers: somebody plays or holds a note
+    // a noisy room may hide how far the tone fell; a held note would still stand out
+    if (inRoom && !tone.ears.some(({ fast }) => standsOut(fast, tone.frequency))) return this.#filter(tone);
+    // it does not come from the loop: somebody plays or holds a note
     this.#spared += 1;
     this.#ignored.push({ frequency: tone.frequency, until: now + RING_OUT.ignoreMs });
     this.#tone = undefined;
@@ -466,8 +477,10 @@ export class RingOut {
     if (this.#filters.length === 0) this.#limitBefore = tone.raiseDb;
     // what was quiet up to now has just rung
     if (this.#quietAt !== undefined) this.#quietAt = Math.min(this.#quietAt, tone.raiseDb - RING_OUT.stepDb);
-    for (const input of tone.inputs) {
-      const problem = this.#cut(input, tone.frequency);
+    const done = new Set<number>();
+    for (const input of tone.ears.flatMap(({ inputs }) => inputs)) {
+      if (done.has(input)) continue;
+      const problem = this.#cut(input, tone.frequency, done);
       if (problem !== undefined) return this.#finish(problem);
     }
     this.#phase = "filtering";
@@ -476,7 +489,7 @@ export class RingOut {
   }
 
   /** One step more against a frequency on one input: deeper, then wider, or a new band. */
-  #cut(input: number, frequency: number): "bands-used" | "no-help" | "refused" | undefined {
+  #cut(input: number, frequency: number, done: Set<number>): "bands-used" | "no-help" | "refused" | undefined {
     const { session, maxFilters } = this.#options;
     const equalizer = equalizerOf(this.#profile, input);
     if (equalizer === undefined) return "refused";
@@ -503,7 +516,10 @@ export class RingOut {
     // coupled inputs have moved along; they need no filter of their own
     for (const other of this.#options.inputs) {
       const twin = path.replace(`in.${input}.`, `in.${other}.`);
-      if (other !== input && old[twin] !== undefined && JSON.stringify(old[twin]) !== JSON.stringify(session.view[twin])) this.#note({ ...next, input: other, path: twin });
+      if (other !== input && old[twin] !== undefined && JSON.stringify(old[twin]) !== JSON.stringify(session.view[twin])) {
+        this.#note({ ...next, input: other, path: twin });
+        done.add(other);
+      }
     }
     return undefined;
   }
@@ -556,8 +572,7 @@ export class RingOut {
     return analyser.analyse(source.newest(channel, analyser.length), source.sampleRate);
   };
   #refine(tone: Tone): void {
-    const ears = this.#ears.filter(({ input }) => tone.inputs.includes(input));
-    const best = ears.sort((a, b) => toneLevel(b.fast, tone.frequency) - toneLevel(a.fast, tone.frequency))[0];
+    const best = tone.ears.toSorted((a, b) => toneLevel(b.fast, tone.frequency) - toneLevel(a.fast, tone.frequency))[0];
     if (best !== undefined) tone.frequency = refined(this.#listen(this.#fine, best.channel), tone.frequency, best.fast.binHz);
   }
 

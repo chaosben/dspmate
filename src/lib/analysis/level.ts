@@ -44,6 +44,16 @@ export function strongestFrequency(spectrumDb: Float32Array, sampleRate: number,
   return ((top + shift) * sampleRate) / (2 * spectrumDb.length);
 }
 
+/** Whether an input is set to a level one can work with: peaks above the first clip, below the second it drowns in noise. */
+export const GAIN_LIMITS = { clipDb: -0.5, quietDb: -60 } as const;
+export type GainVerdict = "fits" | "too-quiet" | "clipped";
+
+/** Judges the readings of the last few seconds: one clipped moment counts, and so does one that was loud enough. */
+export function judgeGain(readings: readonly { readonly rmsDb: number; readonly peakDb: number }[]): GainVerdict {
+  if (readings.some(({ peakDb }) => peakDb > GAIN_LIMITS.clipDb)) return "clipped";
+  return readings.some(({ rmsDb }) => rmsDb > GAIN_LIMITS.quietDb) ? "fits" : "too-quiet";
+}
+
 export type SteadyVerdict = "steady" | "level-changes" | "frequency-changes" | "too-quiet" | "clipped";
 
 export interface Steadiness {

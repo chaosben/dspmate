@@ -30,15 +30,20 @@ The pictures show the demo.
 
 ## Live signal and ring-out
 
-An audio interface that listens in at the unit's inputs through Y cables adds two things:
+With an audio interface DSPMate can listen as well, either through **Y cables** at the unit's inputs or with a **measurement microphone** in the room:
 
-- **Live signal**: the spectrum in front of the unit stands behind the curve of every equalizer.
+- **Live signal**: the spectrum stands behind the curve of every equalizer, in front of the unit with Y cables, of the room with the microphone.
 - **Ring-out** (*Assistants*): DSPMate raises the outputs step by step, notices which frequency begins to feed back, pulls the level down and sets a
   narrow filter. It only cuts, uses free bands only, and puts the outputs back in the end. **So far it has been tried in a simulated room only**, not
   yet with loudspeakers.
 
-Use balanced line inputs, and switch **phantom power on the audio interface off** before you plug in the Y cable: it would reach the mixer's output and
-the unit's input. On the mixer it stays on for the microphones. The demo has a simulated room for both.
+| | Y cables | Measurement microphone |
+|---|---|---|
+| Needs | a balanced line input per input of the unit | one channel; nothing to calibrate, only a sensible gain |
+| Filters go | into the input that feeds back | into every input you choose, because the microphone cannot tell them apart |
+| Phantom power on the interface | **off** before you plug the cable in: it would reach the mixer's output and the unit's input | usually on; **unplug any Y cable first** |
+
+On the mixer, phantom power stays on for the microphones. The demo has a simulated room for both ways.
 
 ## Your unit is missing?
 

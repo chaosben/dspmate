@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { judgeSteadiness, levelOf, strongestFrequency, type Reading, judgePath } from "./level.ts";
+import { judgeGain, judgeSteadiness, levelOf, strongestFrequency, type Reading, judgePath } from "./level.ts";
 
 const sine = (length: number, amplitude: number): Float32Array =>
   Float32Array.from({ length }, (_, n) => amplitude * Math.sin((2 * Math.PI * 64 * n) / length));
@@ -13,6 +13,16 @@ describe("level", () => {
     expect(peakDb).toBeCloseTo(0, 2);
   });
   it("reads silence as −∞", () => expect(levelOf(new Float32Array(16)).rmsDb).toBe(-Infinity));
+});
+
+describe("input gain", () => {
+  it("fits when it was loud enough once", () => expect(judgeGain([reading(-80), reading(-35), reading(-80)])).toBe("fits"));
+  it("is too quiet when it never was, and without any signal", () => {
+    expect(judgeGain([reading(-70), reading(-65)])).toBe("too-quiet");
+    expect(judgeGain([reading(-Infinity)])).toBe("too-quiet");
+    expect(judgeGain([])).toBe("too-quiet");
+  });
+  it("is clipped by a single moment, however quiet the rest", () => expect(judgeGain([reading(-70), reading(-6, 1000, 0), reading(-70)])).toBe("clipped"));
 });
 
 describe("strongest frequency", () => {

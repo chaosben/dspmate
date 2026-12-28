@@ -22,7 +22,7 @@
   const nameOf = (side: "input" | "output", index: number): string => device.stripName({ side, index });
   const all = (strips: readonly unknown[]): number[] => strips.map((_, n) => n);
   const toggled = (list: readonly number[], n: number): readonly number[] => (list.includes(n) ? list.filter((entry) => entry !== n) : [...list, n]);
-  const wired = (input: number): boolean => soundCard.source !== undefined && soundCard.wiring[input] !== undefined;
+  const wired = (input: number): boolean => soundCard.channelOf(input) !== undefined;
   const inputs = $derived(all(profile.topology.inputs).filter((n) => wired(n) && !withoutInputs.includes(n)));
   /** An output that hears none of the chosen inputs cannot ring with them. */
   const hears = (output: number): boolean => signalPaths(profile, device.view, { side: "output", index: output }).some(({ input }) => inputs.includes(input));
@@ -36,7 +36,14 @@
   const most = $derived(Math.max(0, ...inputs.map(free)));
   const maxFilters = $derived(Math.min(limit ?? most, most));
   const SILENT_DB = -100;
-  const silent = $derived(inputs.filter((n) => !((soundCard.levels[soundCard.wiring[n] ?? -1] ?? 0) > SILENT_DB)));
+  const inRoom = $derived(soundCard.way === "microphone");
+  /** What the chosen inputs are heard on: a channel each, or the one microphone. */
+  const heardOn = $derived(inRoom ? (inputs.length === 0 || soundCard.source === undefined ? [] : [{ name: locale.t("way.microphone"), channel: soundCard.microphone }]) : inputs.map((n) => ({ name: nameOf("input", n), channel: soundCard.channelOf(n) ?? -1 })));
+  const silent = $derived(heardOn.filter(({ channel }) => !((soundCard.levels[channel] ?? 0) > SILENT_DB)));
+  const doubtful = $derived((["clipped", "too-quiet"] as const).flatMap((verdict) => {
+    const names = heardOn.filter((entry) => !silent.includes(entry) && soundCard.gains[entry.channel] === verdict).map(({ name }) => name);
+    return names.length === 0 ? [] : [{ verdict, names: names.join(", ") }];
+  }));
   const missing = $derived(
     soundCard.source === undefined ? "ringOut.noCard" : inputs.length === 0 ? "ringOut.noInput" : outputs.length === 0 ? "ringOut.noOutput" : inputs.some((n) => free(n) === 0) ? "ringOut.noBand" : undefined,
   );
@@ -107,6 +114,7 @@
               </label>
             {/each}
           </div>
+          {#if inRoom && inputs.length > 1}<p class="text-sm text-base-content/70">{locale.t("ringOut.allInputs")}</p>{/if}
         </fieldset>
         <fieldset class="flex flex-col gap-2">
           <legend class="mb-1 font-semibold">{locale.t("ringOut.raised")}</legend>
@@ -140,13 +148,16 @@
         <ul class="list-disc space-y-1.5 pl-5">
           <li>{locale.t("ringOut.stepMixer")}</li>
           <li>{locale.t("ringOut.stepPeople")}</li>
+          {#if inRoom}<li>{locale.t("microphonePlace")}</li>{/if}
+          <li>{locale.t("ringOut.stepGain")}</li>
           <li>{locale.t("ringOut.stepFront")}</li>
           <li>{locale.t("ringOut.stepFader")}</li>
         </ul>
         {#if missing !== undefined}
           <div role="alert" class="alert alert-warning">{locale.t(missing)}</div>
-        {:else if silent.length > 0}
-          <p class="text-sm text-warning">{locale.t("ringOut.silent", { n: silent.map((n) => nameOf("input", n)).join(", ") })}</p>
+        {:else}
+          {#if silent.length > 0}<p class="text-sm text-warning">{locale.t("ringOut.silent", { n: silent.map(({ name }) => name).join(", ") })}</p>{/if}
+          {#each doubtful as { verdict, names } (verdict)}<p class="text-sm text-warning">{names}: {locale.t(`gain.${verdict}`)}</p>{/each}
         {/if}
         <div class="card-actions mt-auto items-center">
           {#if soundCard.source === undefined}

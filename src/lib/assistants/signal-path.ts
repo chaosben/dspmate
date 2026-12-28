@@ -9,6 +9,12 @@ export interface SignalPath {
   readonly db: number;
 }
 
+/**
+ * Where an audio interface listens: at the unit's inputs through Y cables, each input on a channel of its own, or in the room
+ * with a measurement microphone, which hears everything the loudspeakers play.
+ */
+export type Listening = { readonly at: "inputs"; readonly wiring: readonly (number | undefined)[] } | { readonly at: "room"; readonly channel: number };
+
 /** An input hears itself. An input that reaches an output on two ways counts with the louder one. */
 export function signalPaths({ topology }: DeviceProfile, view: CanonicalState, { side, index }: StripRef): readonly SignalPath[] {
   if (side === "input") return [{ input: index, db: 0 }];

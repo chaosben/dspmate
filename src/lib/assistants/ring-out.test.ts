@@ -11,6 +11,7 @@ import type { AnyDriver } from "../protocol/driver.ts";
 import type { Link } from "../transport/link.ts";
 import { curveParts } from "../ui/strip-view.ts";
 import { consequencesOf, equalizerOf, freeBands, loweringFrom, RingOut, suits, type RingOutOptions } from "./ring-out.ts";
+import type { Listening } from "./signal-path.ts";
 import { openRoom, type Mode, type Room, type RoomOptions } from "./room.ts";
 
 const TICK_MS = 40;
@@ -55,8 +56,11 @@ async function rig(profile: DeviceProfile, { changes = [], limiting, ...options 
   return { session, room, start: session.view, unplug: () => lost("unplugged") };
 }
 
+const CABLES: Listening = { at: "inputs", wiring: [0, 1] };
+/** The simulated measurement microphone follows the inputs. */
+const MICROPHONE: Listening = { at: "room", channel: 2 };
 const begin = ({ session, room }: Rig, options: Partial<RingOutOptions> = {}): RingOut =>
-  new RingOut({ session, source: room, wiring: [0, 1], inputs: [0, 1], outputs: [0, 1, 2, 3, 4, 5], reserveDb: 6, maxFilters: 6, now: () => Date.now(), ...options });
+  new RingOut({ session, source: room, listening: CABLES, inputs: [0, 1], outputs: [0, 1, 2, 3, 4, 5], reserveDb: 6, maxFilters: 6, now: () => Date.now(), ...options });
 
 async function run(assistant: RingOut, until: (assistant: RingOut) => boolean = ({ state }) => state.phase === "finished", seconds = 240): Promise<void> {
   for (let n = 0; n < (seconds * 1000) / TICK_MS && !until(assistant); n += 1) {
@@ -119,7 +123,7 @@ describe.each([["i2600", i2600], ["DSP 206", dsp206]] as const)("%s", (_name, pr
     expect(new Set(assistant.state.filters.map(({ input }) => input))).toEqual(new Set([0]));
   }, 60_000);
 
-  it("puts the same filter into coupled inputs", async () => {
+  it.each([["Y cables", CABLES], ["a measurement microphone", MICROPHONE]] as const)("puts the same filter into coupled inputs once, with %s", async (_way, listening) => {
     const link = profile.links.find(({ side }) => side === "input")?.membership;
     const at = await rig(profile, { modes: ONE, ...(link?.kind === "modeSelected" ? { changes: [{ path: link.path, values: { [link.field]: link.value } }] } : {}) });
     if (link?.kind === "userSelected") {
@@ -127,11 +131,38 @@ describe.each([["i2600", i2600], ["DSP 206", dsp206]] as const)("%s", (_name, pr
       await vi.advanceTimersByTimeAsync(1000);
       expect(await coupling).toEqual({ ok: true });
     }
-    const assistant = begin(at);
+    const assistant = begin(at, { listening });
+    await run(assistant, ({ state }) => state.filters.length > 0);
+    expect(assistant.state.filters.map(({ input, gain }) => [input, gain])).toEqual([[0, -3], [1, -3]]);
     await run(assistant);
     expect(assistant.state.outcome).toBe("reached");
     expect(new Set(assistant.state.filters.map(({ input }) => input))).toEqual(new Set([0, 1]));
     expect(bandsOf(profile, at.session.view, 1)).toEqual(bandsOf(profile, at.session.view, 0));
+  }, 60_000);
+
+  it("with a measurement microphone: the same filters in every chosen input", async () => {
+    const at = await rig(profile);
+    const assistant = begin(at, { listening: MICROPHONE });
+    await run(assistant);
+    const { state } = assistant;
+    // each of the room's six frequencies takes a band in both inputs; one unit has only five free
+    const free = freeBands(at.start, equalizerOf(profile, 0) ?? (undefined as never)).length;
+    expect(state).toMatchObject({ outcome: free < 6 ? "bands-used" : "reached", spared: 0 });
+    const of = (input: number) => state.filters.filter((filter) => filter.input === input).map(({ frequency, q, gain }) => ({ frequency, q, gain }));
+    expect(of(0)).toEqual(of(1));
+    for (const wanted of [2517, 803, 1262]) expect(state.filters.some(({ frequency }) => Math.abs(frequency / wanted - 1) < 0.02), `${wanted} Hz`).toBe(true);
+    expect(gains(at.session.view)).toEqual(gains(at.start));
+    expect(at.session.restore(assistant.before)).toEqual({ ok: true });
+    expect(at.session.view).toEqual(at.start);
+  }, 60_000);
+
+  it("with a measurement microphone: an input that was not chosen stays as it is", async () => {
+    const at = await rig(profile, { modes: ONE });
+    const assistant = begin(at, { listening: MICROPHONE, inputs: [0] });
+    await run(assistant);
+    expect(assistant.state.outcome).toBe("reached");
+    expect(assistant.state.filters.length).toBeGreaterThan(0);
+    expect(bandsOf(profile, at.session.view, 1)).toEqual(bandsOf(profile, at.start, 1));
   }, 60_000);
 
   it("suits, and says what a run would change", async () => {
@@ -214,7 +245,7 @@ describe("ways out", () => {
   });
   it("nothing to raise or nothing to hear: it does not begin", async () => {
     const at = await rig(dsp206);
-    expect(begin(at, { wiring: [undefined, undefined] }).state).toMatchObject({ phase: "finished", outcome: "refused" });
+    expect(begin(at, { listening: { at: "inputs", wiring: [undefined, undefined] } }).state).toMatchObject({ phase: "finished", outcome: "refused" });
     expect(begin(at, { outputs: [] }).state).toMatchObject({ phase: "finished", outcome: "refused" });
     expect(at.session.reserved).toBe(false);
   });
@@ -286,5 +317,24 @@ describe("judgement", () => {
     expect(at.session.view["in.0.feedback"]).toMatchObject({ active: true });
     expect(at.session.restore(assistant.before)).toEqual({ ok: true });
     expect(at.session.view).toEqual(at.start);
+  }, 30_000);
+});
+
+describe("in the room", () => {
+  const heldNote = (channel: number, seconds: number): number => (channel === 0 && seconds > 6 && seconds < 14 ? 0.1 * Math.sin(2 * Math.PI * 700 * seconds) : 0);
+  it("spares a held note although it gets quieter with the outputs", async () => {
+    const at = await rig(dsp206, { modes: [], extra: heldNote });
+    const assistant = begin(at, { listening: MICROPHONE });
+    await run(assistant);
+    expect(assistant.state).toMatchObject({ outcome: "reached", filters: [] });
+    expect(assistant.state.spared).toBeGreaterThan(0);
+  }, 30_000);
+  it.each([["long reverberation", { reverbS: 4 }], ["a noisy audience", { extra: (channel: number) => (channel === 2 ? 0.06 * (Math.random() - 0.5) : 0) }]] as const)("finds feedback in spite of %s", async (_name, options) => {
+    const at = await rig(dsp206, { modes: ONE, ...options });
+    const assistant = begin(at, { listening: MICROPHONE });
+    await run(assistant);
+    expect(assistant.state).toMatchObject({ outcome: "reached", spared: 0 });
+    expect(assistant.state.filters.length).toBeGreaterThan(0);
+    expect(assistant.state.filters.every(({ frequency }) => Math.abs(frequency / 2517 - 1) < 0.02)).toBe(true);
   }, 30_000);
 });

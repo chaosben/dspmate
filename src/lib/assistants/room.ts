@@ -34,10 +34,12 @@ export interface RoomOptions {
   /** What an input strip's filters do to a frequency, in dB. */
   readonly filters: (view: CanonicalState, input: number, frequency: number) => number;
   readonly modes?: readonly Mode[];
-  /** Sounds that are there whatever the unit does. */
+  /** Sounds that are there whatever the unit does. The channel after the inputs is the measurement microphone: what sounds beside it. */
   readonly extra?: (channel: number, seconds: number) => number;
   /** Milliseconds. */
   readonly now?: () => number;
+  /** How long the room takes to fall silent (60 dB), as the measurement microphone hears it. */
+  readonly reverbS?: number;
   readonly label?: string;
 }
 
@@ -47,6 +49,8 @@ const [QUIET_DB, FULL_DB] = [-95, -3];
 const BACKGROUND_DB = -48;
 /** Gains are looked up this often. */
 const STEP = 480;
+/** What the measurement microphone hears of the room itself, below the programme at the inputs. */
+const AMBIENT_DB = -30;
 /** A page that slept does not catch up on all it missed. */
 const LONGEST_GAP_S = 1;
 const FADE_PER_DB = Math.LN10 / 20;
@@ -58,28 +62,47 @@ export interface Room extends SampleSource {
   readonly tones: readonly number[];
 }
 
-export function openRoom({ profile, view, filters, modes = DEMO_MODES, extra, now = () => performance.now(), label = "" }: RoomOptions): Room {
+/** Its channels are the unit's inputs in order, then the measurement microphone. */
+export function openRoom({ profile, view, filters, modes = DEMO_MODES, extra, now = () => performance.now(), reverbS = 0.8, label = "" }: RoomOptions): Room {
   const inputs = profile.topology.inputs.length;
   const present = modes.filter(({ input }) => input < inputs);
-  /** The loudest way from an input to any output, and the input's own part. */
-  const amplification = (state: CanonicalState, { input, frequency }: Mode): number => {
+  /** The loudest way from an input to any output, and the input's own gain. */
+  const passed = (state: CanonicalState, input: number): number => {
     const ways = profile.topology.outputs.flatMap((_, output) => signalPaths(profile, state, { side: "output", index: output })
       .filter((path) => path.input === input)
       .map(({ db }) => db + gainOf(state, `out.${output}`)));
-    return Math.max(-200, ...ways) + gainOf(state, `in.${input}`) + filters(state, input, frequency);
+    return Math.max(-200, ...ways) + gainOf(state, `in.${input}`);
   };
-  let known: { readonly state: CanonicalState; readonly over: readonly number[] } | undefined;
-  /** Beyond its limit, per mode; computed anew only when a setting has changed. */
-  const excess = (state: CanonicalState): readonly number[] => {
-    if (known?.state !== state) known = { state, over: present.map((mode, n) => amplification(state, mode) - (threshold[n] ?? 0)) };
-    return known.over;
+  const amplification = (state: CanonicalState, { input, frequency }: Mode): number => passed(state, input) + filters(state, input, frequency);
+  interface Gains {
+    readonly state: CanonicalState;
+    /** Beyond its limit, per mode. */
+    readonly over: readonly number[];
+    /** How much louder than at first the loudspeakers play an input's programme. */
+    readonly played: readonly number[];
+  }
+  let known: Gains | undefined;
+  /** Computed anew only when a setting has changed. */
+  const gainsOf = (state: CanonicalState): Gains => {
+    if (known?.state !== state) {
+      known = {
+        state,
+        over: present.map((mode, n) => amplification(state, mode) - (threshold[n] ?? 0)),
+        played: Array.from({ length: inputs }, (_, input) => 10 ** ((passed(state, input) - (atFirst[input] ?? 0)) / 20)),
+      };
+    }
+    return known;
   };
   const first = view();
+  const atFirst = Array.from({ length: inputs }, (_, input) => passed(first, input));
   const threshold = present.map((mode) => amplification(first, mode) + mode.marginDb);
   const levels = present.map(() => QUIET_DB);
+  /** The same tones as the measurement microphone hears them: with the unit's gain, and dying away with the room. */
+  const inRoom = present.map(() => QUIET_DB);
+  const programme = Array.from({ length: inputs }, () => 1);
   const phases = present.map(() => 0);
   const noise = Array.from({ length: inputs }, () => 0);
-  const buffers = Array.from({ length: inputs }, () => new Float32Array(2 * LONGEST));
+  const buffers = Array.from({ length: inputs + 1 }, () => new Float32Array(2 * LONGEST));
   const begun = now();
   let made = 0;
   let skipped = 0;
@@ -87,7 +110,8 @@ export function openRoom({ profile, view, filters, modes = DEMO_MODES, extra, no
   let listeners: (() => void)[] = [];
 
   function step(): void {
-    const over = excess(view());
+    const { over, played } = gainsOf(view());
+    const microphone = buffers[inputs] ?? new Float32Array(2 * LONGEST);
     const seconds = Date.now() / 1000;
     const start = 2 * LONGEST - STEP;
     for (const buffer of buffers) {
@@ -99,26 +123,44 @@ export function openRoom({ profile, view, filters, modes = DEMO_MODES, extra, no
       const to = Math.min(FULL_DB, Math.max(QUIET_DB, from + ((over[n] ?? 0) * STEP * 1000) / RATE / mode.loopMs));
       levels[n] = to;
       const buffer = buffers[mode.input];
-      if (buffer === undefined || (from === QUIET_DB && to === QUIET_DB)) return;
+      const heardFrom = inRoom[n] ?? QUIET_DB;
+      const heardTo = Math.max(QUIET_DB, to + (over[n] ?? 0) + mode.marginDb, heardFrom - (60 * STEP) / RATE / reverbS);
+      inRoom[n] = heardTo;
+      if (buffer === undefined || (from === QUIET_DB && to === QUIET_DB && heardFrom === QUIET_DB && heardTo === QUIET_DB)) return;
       const turn = (2 * Math.PI * mode.frequency) / RATE;
       let phase = phases[n] ?? 0;
       let amplitude = Math.exp(from * FADE_PER_DB);
       const factor = Math.exp(((to - from) / STEP) * FADE_PER_DB);
+      let heard = Math.exp(heardFrom * FADE_PER_DB);
+      const heardFactor = Math.exp(((heardTo - heardFrom) / STEP) * FADE_PER_DB);
       for (let k = 0; k < STEP; k += 1) {
         buffer[start + k] = (buffer[start + k] ?? 0) + amplitude * Math.sin(phase);
+        microphone[start + k] = (microphone[start + k] ?? 0) + heard * Math.sin(phase);
+        heard *= heardFactor;
         phase += turn;
         amplitude *= factor;
       }
       phases[n] = phase % (2 * Math.PI);
     });
+    const ambient = 10 ** (AMBIENT_DB / 20);
     buffers.forEach((buffer, channel) => {
+      if (buffer === microphone) {
+        if (extra !== undefined) for (let k = 0; k < STEP; k += 1) buffer[start + k] = (buffer[start + k] ?? 0) + extra(channel, (made + k) / RATE);
+        return;
+      }
       const loud = 10 ** ((BACKGROUND_DB + demoProgramme(channel, seconds)) / 20);
       let last = noise[channel] ?? 0;
+      const [before, after] = [programme[channel] ?? 1, played[channel] ?? 1];
       for (let k = 0; k < STEP; k += 1) {
         // falls towards the treble like most programme does
         last = 0.93 * last + 0.37 * (2 * Math.random() - 1);
-        buffer[start + k] = (buffer[start + k] ?? 0) + loud * last + (extra?.(channel, (made + k) / RATE) ?? 0) + 1e-5 * (Math.random() - 0.5);
+        const sound = loud * last + (extra?.(channel, (made + k) / RATE) ?? 0) + 1e-5 * (Math.random() - 0.5);
+        buffer[start + k] = (buffer[start + k] ?? 0) + sound;
+        // a jump in gain would click
+        const gain = before + ((after - before) * k) / STEP;
+        microphone[start + k] = (microphone[start + k] ?? 0) + gain * sound + ambient * loud * last;
       }
+      programme[channel] = after;
       noise[channel] = last;
     });
     made += STEP;
@@ -136,7 +178,7 @@ export function openRoom({ profile, view, filters, modes = DEMO_MODES, extra, no
 
   return {
     label,
-    channelCount: inputs,
+    channelCount: inputs + 1,
     sampleRate: RATE,
     newest(channel, length) {
       catchUp();

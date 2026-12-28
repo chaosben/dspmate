@@ -65,7 +65,7 @@ The tests quote the recorded bytes themselves, so they need none of these files.
 - **Audio check**: open the page with `#audio`. With an audio interface looped through the unit it measures whether the browser leaves the
   signal alone and how loudly a change of a setting clicks. Phantom power and direct monitoring off.
 
-- **Ring-out**: not yet tried with loudspeakers. Start with a wanted reserve of 3 dB, low volume and a hand on the mixer.
+- **Ring-out**: not yet tried with loudspeakers, neither with Y cables nor with a measurement microphone. Start with a wanted reserve of 3 dB, low volume and a hand on the mixer.
 
 The first two end in a report that can be saved and attached to an issue. It is the most useful thing to send about a firmware version not tested yet.
 
@@ -90,7 +90,9 @@ can change it, and all its changes are one undo step.
 3. The level goes down by 6 dB at once. A tone that dies away then came from the loudspeakers and gets a cut of 3 dB; the next time it is made deeper, down to
    −12 dB, then wider. A tone that goes on sounding, even with the outputs 6 dB below their start level, is somebody's note and is spared. The cut goes to the input
    where the tone is strongest, and to others only where it stands out as a narrow peak too: speech may be just as loud at that frequency.
-4. If it keeps growing even then, the inputs are muted and the run ends.
+4. With a measurement microphone everything the loudspeakers play gets quieter when the outputs go down, a held note too. So a tone counts as feedback there
+   only if it falls by 6 dB more than the outputs did, or vanishes among the other sounds. The microphone cannot tell the inputs apart: the cut goes into all chosen ones.
+5. If it keeps growing even then, the inputs are muted and the run ends.
 
 The start levels are kept in the browser's storage during a run. If the link breaks, the next connection to the same model lowers the outputs first.
 All limits stand in `RING_OUT` and `RINGING`. They were chosen with simulated signals.

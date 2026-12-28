@@ -5,7 +5,7 @@
   import { SPECTRUM_DB } from "./spectrum-scale.ts";
 
   /**
-   * The live signal in front of the unit, drawn behind a frequency response. It paints a canvas of its own, 25 times a
+   * The live signal, drawn behind a frequency response. It paints a canvas of its own, 25 times a
    * second, and takes no part in Svelte's updates.
    */
   interface Props {

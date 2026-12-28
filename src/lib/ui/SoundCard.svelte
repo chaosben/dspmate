@@ -4,9 +4,9 @@
   import { device } from "./device.svelte.ts";
   import { locale } from "./locale.svelte.ts";
   import Meter from "./Meter.svelte";
-  import { ROOM_ID, soundCard } from "./sound-card.svelte.ts";
+  import { ROOM_ID, soundCard, type Way } from "./sound-card.svelte.ts";
 
-  /** The audio interface on the Y cable: choosing it, and which of its channels belongs to which input of the unit. */
+  /** The audio interface: where it listens, choosing it, and which of its channels carries what. */
   let { profile }: { profile: DeviceProfile } = $props();
 
   const inputs = $derived(profile.topology.inputs);
@@ -28,8 +28,22 @@
   });
 
   const assign = (input: number, value: string): void => soundCard.assign(inputs.map((_, n) => (n === input ? (value === "" ? undefined : Number(value)) : soundCard.wiring[n])));
-  const { result } = $derived(soundCard);
+  const WAYS: readonly Way[] = ["cable", "microphone"];
+  const microphone = $derived(soundCard.way === "microphone");
 </script>
+
+{#snippet level(channel: number | undefined)}
+  <span>{locale.t("soundCard")}</span>
+  <div class="h-3 overflow-hidden rounded-field bg-base-300">
+    <div class="h-full bg-info" style:width="{share(channel === undefined ? undefined : soundCard.levels[channel]) * 100}%"></div>
+  </div>
+{/snippet}
+{#snippet gain(channel: number | undefined)}
+  {const verdict = $derived(channel === undefined ? undefined : soundCard.gains[channel])}
+  {#if verdict !== undefined}
+    <p class="flex items-baseline gap-2 text-sm"><span class={["status", verdict === "fits" ? "status-success" : verdict === "clipped" ? "status-error" : "status-warning"]}></span>{locale.t(`gain.${verdict}`)}</p>
+  {/if}
+{/snippet}
 
 <button
   class={["btn btn-square btn-ghost btn-sm", source !== undefined && "text-info"]}
@@ -42,12 +56,25 @@
   <div class="flex flex-col gap-3">
     <h2 class="font-semibold">{locale.t("soundCard")}</h2>
     <p class="text-sm">{locale.t("soundCardHint")}</p>
+    <div class="join w-full" role="group" aria-label={locale.t("listenBy")}>
+      {#each WAYS as way (way)}
+        <button class={["btn join-item btn-sm flex-1", soundCard.way === way && "btn-primary"]} aria-pressed={soundCard.way === way} disabled={!device.editable} onclick={() => soundCard.listenBy(way)}>{locale.t(`way.${way}`)}</button>
+      {/each}
+    </div>
+    <p class="text-sm">{locale.t(`way.${soundCard.way}Hint`)}</p>
     {#if !soundCard.available && !device.demo}
       <div role="alert" class="alert alert-warning">{locale.t("noAudio")}</div>
     {:else if source === undefined}
       <ul class="list-disc space-y-1 pl-5 text-sm">
-        <li>{locale.t("wiringLine")}</li>
-        <li><strong>{locale.t("wiringPhantom")}</strong> {locale.t("wiringPhantomWhy")}</li>
+        {#if microphone}
+          <li>{locale.t("microphonePlace")}</li>
+          <li><strong>{locale.t("microphonePhantom")}</strong> {locale.t("microphonePhantomWhy")}</li>
+          <li>{locale.t("microphoneAlone")}</li>
+          <li>{locale.t("microphoneAny")}</li>
+        {:else}
+          <li>{locale.t("wiringLine")}</li>
+          <li><strong>{locale.t("wiringPhantom")}</strong> {locale.t("wiringPhantomWhy")}</li>
+        {/if}
         <li>{locale.t("wiringMonitoring")}</li>
       </ul>
       {#if device.demo || soundCard.devices.length > 0}
@@ -65,41 +92,39 @@
       </button>
     {:else}
       <p class="text-sm text-base-content/70">{source.label} · {locale.t("channelCount", { n: source.channelCount })} · {locale.number(source.sampleRate / 1000, source.sampleRate % 1000 === 0 ? 0 : 1)} kHz</p>
-      {#if source.channelCount < inputs.length}<p class="text-sm text-warning">{locale.t("fewChannels", { a: source.channelCount, b: inputs.length })}</p>{/if}
-      {#each inputs as strip, n (strip.name)}
-        {const channel = $derived(soundCard.wiring[n])}
-        <fieldset class="flex flex-col gap-1.5" aria-label={nameOf(n)}>
+      {#if microphone}
+        <fieldset class="flex flex-col gap-1.5" aria-label={locale.t("way.microphone")}>
           <div class="flex items-center gap-3">
-            <span class="min-w-0 flex-1 truncate font-semibold">{nameOf(n)}</span>
-            <select class="select select-sm w-48" aria-label={locale.t("channelOf", { n: nameOf(n) })} value={channel === undefined ? "" : String(channel)} onchange={(event) => assign(n, event.currentTarget.value)}>
-              <option value="">{locale.t("notConnected")}</option>
+            <span class="min-w-0 flex-1 truncate font-semibold">{locale.t("way.microphone")}</span>
+            <select class="select select-sm w-48" aria-label={locale.t("channelOf", { n: locale.t("way.microphone") })} disabled={!device.editable} value={String(soundCard.microphone)} onchange={(event) => soundCard.assignMicrophone(Number(event.currentTarget.value))}>
               {#each channels as entry (entry)}<option value={String(entry)}>{locale.t("input", { n: entry + 1 })}</option>{/each}
             </select>
           </div>
-          <div class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-xs text-base-content/70">
-            <span>{locale.t("soundCard")}</span>
-            <div class="h-3 overflow-hidden rounded-field bg-base-300">
-              <div class="h-full bg-info" style:width="{share(channel === undefined ? undefined : soundCard.levels[channel]) * 100}%"></div>
-            </div>
-            <span>{profile.identity.model}</span>
-            <div class="h-3"><Meter channel={n} label="{nameOf(n)} {locale.t('level')}" /></div>
-          </div>
+          <div class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-xs text-base-content/70">{@render level(soundCard.microphone)}</div>
+          {@render gain(soundCard.microphone)}
         </fieldset>
-      {/each}
-      <div class="flex flex-col gap-2 text-sm" aria-live="polite">
-        {#if result === undefined}
-          <p class="text-base-content/70">{locale.t(soundCard.checking ? "wiringChecking" : "wiringCheckHint")}</p>
-        {:else if result.kind === "other"}
-          <p>{locale.t("wiring.other", { n: result.wiring.map((channel, n) => `${nameOf(n)}: ${channel === undefined ? locale.t("notConnected") : locale.t("input", { n: channel + 1 })}`).join(", ") })}</p>
-          <button class="btn btn-primary btn-sm self-start" onclick={() => soundCard.assign(result.wiring)}>{locale.t("takeOver")}</button>
-        {:else}
-          <p class="flex items-center gap-2"><span class={["status", result.kind === "fits" ? "status-success" : "status-warning"]}></span>{locale.t(`wiring.${result.kind}`)}</p>
-        {/if}
-      </div>
+      {:else}
+        {#if source.channelCount < inputs.length}<p class="text-sm text-warning">{locale.t("fewChannels", { a: source.channelCount, b: inputs.length })}</p>{/if}
+        {#each inputs as strip, n (strip.name)}
+          {const channel = $derived(soundCard.wiring[n])}
+          <fieldset class="flex flex-col gap-1.5" aria-label={nameOf(n)}>
+            <div class="flex items-center gap-3">
+              <span class="min-w-0 flex-1 truncate font-semibold">{nameOf(n)}</span>
+              <select class="select select-sm w-48" aria-label={locale.t("channelOf", { n: nameOf(n) })} disabled={!device.editable} value={channel === undefined ? "" : String(channel)} onchange={(event) => assign(n, event.currentTarget.value)}>
+                <option value="">{locale.t("notConnected")}</option>
+                {#each channels as entry (entry)}<option value={String(entry)}>{locale.t("input", { n: entry + 1 })}</option>{/each}
+              </select>
+            </div>
+            <div class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-xs text-base-content/70">
+              {@render level(channel)}
+              <span>{profile.identity.model}</span>
+              <div class="h-3"><Meter channel={n} label="{nameOf(n)} {locale.t('level')}" /></div>
+            </div>
+            {@render gain(channel)}
+          </fieldset>
+        {/each}
+      {/if}
       <div class="flex gap-2">
-        <button class="btn btn-sm" disabled={soundCard.checking || !device.editable} onclick={() => soundCard.check()}>
-          {#if soundCard.checking}<span class="loading loading-spinner loading-xs"></span>{/if}{locale.t("wiringCheck")}
-        </button>
         <button class="btn btn-ghost btn-sm" disabled={!device.editable} onclick={() => soundCard.close()}>{locale.t("soundCardClose")}</button>
       </div>
     {/if}

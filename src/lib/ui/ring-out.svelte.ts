@@ -33,7 +33,7 @@ class RingOutRun {
     const { demo, profile } = device;
     this.setup = setup;
     this.#assistant = new RingOut({
-      ...setup, session, source, wiring: soundCard.wiring,
+      ...setup, session, source, listening: soundCard.listening,
       keep: (start) => {
         if (!demo) remember(KEY, start === undefined ? "" : JSON.stringify({ model: profile?.identity.model ?? "", at: Date.now(), start } satisfies KeptStart));
       },
