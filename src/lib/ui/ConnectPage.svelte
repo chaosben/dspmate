@@ -2,6 +2,7 @@
   import { DEVICES, type RegistryEntry } from "../profiles/registry.ts";
   import { SUPPORTERS } from "../supporters.ts";
   import { transportAvailable } from "../transport/connect.ts";
+  import { appUpdate } from "./app-update.svelte.ts";
   import { device } from "./device.svelte.ts";
   import { locale, remember, remembered } from "./locale.svelte.ts";
 
@@ -21,6 +22,9 @@
   const waiting = $derived(phase.kind === "opening");
   const asking = $derived(phase.kind === "password");
 
+  // this page stands at the start and again after every disconnect
+  appUpdate.check();
+
   function choose(next: (typeof entries)[number] | undefined): void {
     if (next === undefined) return;
     chosen = next;
@@ -34,7 +38,17 @@
     <p class="max-w-prose text-base-content/70">{locale.t("introMore")}</p>
   </div>
 
-  <div aria-live="polite">
+  <div class="flex flex-col gap-2" aria-live="polite">
+    {#if appUpdate.ready}
+      <div class="alert alert-vertical alert-info sm:alert-horizontal">
+        <span class="icon-[material-symbols-light--refresh] size-6"></span>
+        <div>
+          <p class="font-semibold">{locale.t("update")}</p>
+          {#if appUpdate.elsewhere}<p>{locale.t("updateElsewhere")}</p>{/if}
+        </div>
+        <button class="btn btn-sm" disabled={waiting || asking} onclick={() => appUpdate.take()}>{locale.t("updateNow")}</button>
+      </div>
+    {/if}
     {#if device.farewell !== undefined}<div class="alert alert-info">{device.farewell}</div>{/if}
     {#if device.problem.length > 0}
       <div role="alert" class="alert alert-warning">
