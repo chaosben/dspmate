@@ -2,7 +2,10 @@
   import type { SignalPath } from "../assistants/signal-path.ts";
   import { nearest, stepped, type BlockPath } from "../catalogue/index.ts";
   import { device } from "./device.svelte.ts";
-  import { locale } from "./locale.svelte.ts";
+  import type { GuideZone } from "./frequency-guides.ts";
+  import GuideBar from "./GuideBar.svelte";
+  import GuidePicker from "./GuidePicker.svelte";
+  import { frequencyGuide, locale } from "./locale.svelte.ts";
   import { summed, type Response } from "../analysis/response.ts";
   import { soundCard } from "./sound-card.svelte.ts";
   import { SPECTRUM_DB } from "./spectrum-scale.ts";
@@ -15,12 +18,18 @@
     selected: BlockPath | undefined;
     /** Whose live signal stands behind the curve. */
     paths: readonly SignalPath[];
+    /** Offers the guides that say what to do in which range. */
+    guides?: boolean;
   }
-  let { parts, selected = $bindable(), paths }: Props = $props();
+  let { parts, selected = $bindable(), paths, guides = false }: Props = $props();
 
   const live = $derived(soundCard.hears(paths));
-  /** The live signal has a scale of its own on the right. */
-  const PAD = $derived({ left: 34, right: live ? 30 : 10, top: 8, bottom: 20 });
+  const guide = $derived(guides ? frequencyGuide.shown : undefined);
+  let pointed = $state.raw<GuideZone>();
+  let held = $state.raw<GuideZone>();
+  const zone = $derived(pointed ?? held);
+  /** The live signal has a scale of its own on the right, guides a line above the plot, also while none is shown, so the curve never moves. */
+  const PAD = $derived({ left: 34, right: live ? 30 : 10, top: guides ? 32 : 8, bottom: 20 });
   const LINES_LIVE = [0, -30, -60, SPECTRUM_DB];
   const [LOW, HIGH] = [20, 20000];
   const RANGE_DB = 18;
@@ -78,11 +87,14 @@
   }
 </script>
 
-<figure class="flex min-h-60 min-w-0 short:min-h-40 flex-1 flex-col gap-1">
-  <div class="relative min-h-0 w-full flex-1 overflow-hidden rounded-box bg-base-300" bind:clientWidth={width} bind:clientHeight={height}>
+<figure class="flex min-h-fit min-w-0 flex-1 flex-col gap-1">
+  <div class="relative min-h-54 w-full flex-1 rounded-box short:min-h-34 bg-base-300" bind:clientWidth={width} bind:clientHeight={height}>
     {#if live}<SpectrumLayer {paths} {width} {height} left={PAD.left} top={PAD.top} {inner} {tall} low={LOW} high={HIGH} />{/if}
     <!-- out of the flow, or its own height would keep the box from shrinking -->
     <svg {width} {height} role="img" aria-label={locale.t("curve")} class="absolute inset-0 block">
+      {#if guide !== undefined && zone !== undefined}
+        <rect x={xOf(zone.from)} y={PAD.top} width={xOf(zone.to) - xOf(zone.from)} height={tall} class="fill-base-content/10" />
+      {/if}
       {#each LINES_HZ as hz (hz)}
         <line x1={xOf(hz)} x2={xOf(hz)} y1={PAD.top} y2={PAD.top + tall} class="stroke-base-content/15" />
         <text x={xOf(hz)} y={height - 6} text-anchor="middle" class="fill-base-content/70 text-[11px]">{hz >= 1000 ? `${hz / 1000}k` : hz}</text>
@@ -124,6 +136,8 @@
         </g>
       {/each}
     </svg>
+    {#if guides}<GuidePicker onchoose={() => (pointed = held = undefined)} />{/if}
+    {#if guide !== undefined}{#key guide}<GuideBar {guide} {xOf} {width} bind:pointed bind:held />{/key}{/if}
   </div>
   <figcaption class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-base-content/70">
     <span>{locale.t("approximate")}{#if handles.length > 0 && device.editable}&nbsp;{locale.t("dragPoints")}{/if}</span>

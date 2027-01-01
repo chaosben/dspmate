@@ -19,7 +19,7 @@
 <div class="@container flex min-h-0 min-w-0 flex-1 flex-col">
   {#if shapesResponse(slot)}
     <div class="flex min-h-0 flex-1 flex-col gap-3">
-      <ResponseCurve parts={curveParts(strip, device.view, prefix)} {paths} bind:selected />
+      <ResponseCurve parts={curveParts(strip, device.view, prefix)} {paths} guides bind:selected />
       <BlockEditor {slot} {prefix} bind:selected />
     </div>
   {:else if shapesLevel(slot)}

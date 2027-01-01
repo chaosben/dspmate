@@ -28,6 +28,11 @@ The pictures show the demo.
 4. Save the unit's settings to a file first (*Presets* → *Save to a file*).
 5. Press **Disconnect** before you close the page.
 
+## Help with the equalizer
+
+*Guide* above the curve of every equalizer shows what to do in which frequency range, in everyday words. The first subject is **speech**: what to bring out
+and what can go so that it is easy to understand, after [Facts about speech intelligibility](https://www.dpamicrophones.com/mic-university/background-knowledge/facts-about-speech-intelligibility/) by DPA Microphones.
+
 ## Live signal and ring-out
 
 With an audio interface DSPMate can listen as well, either through **Y cables** at the unit's inputs or with a **measurement microphone** in the room:

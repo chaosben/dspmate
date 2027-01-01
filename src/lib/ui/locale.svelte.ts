@@ -1,4 +1,5 @@
 import type { NumericConstraint, ParamId } from "../catalogue/index.ts";
+import { GUIDES, type FrequencyGuide } from "./frequency-guides.ts";
 import { formatNumber, lengthUnitOf, parseNumber, type LengthUnit, type NumberWords } from "./format.ts";
 import { blockLabel, parameterLabel, valueLabel, type LabelledBlock } from "./labels.ts";
 import { MESSAGES, type Language, type MessageKey } from "./messages.ts";
@@ -87,3 +88,15 @@ class Theme {
   }
 }
 export const theme = new Theme();
+
+const GUIDE = "guide";
+/** The guide shown over the frequency responses, if any. */
+class Guide {
+  #id = $state(remembered(GUIDE) ?? "");
+  readonly shown: FrequencyGuide | undefined = $derived(GUIDES.find(({ id }) => id === this.#id));
+  choose(id: string): void {
+    this.#id = id;
+    remember(GUIDE, id);
+  }
+}
+export const frequencyGuide = new Guide();
