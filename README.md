@@ -34,8 +34,7 @@ With an audio interface DSPMate can listen as well, either through **Y cables** 
 
 - **Live signal**: the spectrum stands behind the curve of every equalizer, in front of the unit with Y cables, of the room with the microphone.
 - **Ring-out** (*Assistants*): DSPMate raises the outputs step by step, notices which frequency begins to feed back, pulls the level down and sets a
-  narrow filter. It only cuts, uses free bands only, and puts the outputs back in the end. **So far it has been tried with
-  one loudspeaker on the DSP 206 and a Y cable**, not yet with the i2600, with the measurement microphone or at an event.
+  narrow filter. It only cuts, uses free bands only, and puts the outputs back in the end.
 
 ![Live spectrum of the input behind the curve of the parametric EQ](docs/images/live-spectrum.png)
 
