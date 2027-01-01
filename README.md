@@ -37,6 +37,14 @@ With an audio interface DSPMate can listen as well, either through **Y cables** 
   narrow filter. It only cuts, uses free bands only, and puts the outputs back in the end. **So far it has been tried with
   one loudspeaker on the DSP 206 and a Y cable**, not yet with the i2600, with the measurement microphone or at an event.
 
+![Live spectrum of the input behind the curve of the parametric EQ](docs/images/live-spectrum.png)
+
+| Feedback at 4.14 kHz: the level goes down, then a filter follows | The result, to keep or to put back |
+|---|---|
+| ![Ring-out while it runs: the feedback stands out in the live spectrum of InA](docs/images/ring-out.png) | ![Result of the ring-out with the reserve gained and the filters set](docs/images/ring-out-result.png) |
+
+These pictures show the demo as well, with its simulated room.
+
 | | Y cables | Measurement microphone |
 |---|---|---|
 | Needs | a balanced line input per input of the unit | one channel; nothing to calibrate, only a sensible gain |
