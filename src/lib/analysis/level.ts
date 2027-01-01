@@ -54,6 +54,16 @@ export function judgeGain(readings: readonly { readonly rmsDb: number; readonly 
   return readings.some(({ rmsDb }) => rmsDb > GAIN_LIMITS.quietDb) ? "fits" : "too-quiet";
 }
 
+/** Chosen with one room and one microphone: silence there swung by 3 dB, 15 dB below the limit. */
+export const QUIET_LIMITS = { loudDb: -55, swingDb: 6 } as const;
+
+/** Whether nobody speaks and nothing plays, by the readings of the last few seconds. One short noise does not count. */
+export function isQuiet(readings: readonly { readonly rmsDb: number }[]): boolean {
+  const levels = readings.map(({ rmsDb }) => Math.max(rmsDb, -100)).toSorted((a, b) => a - b);
+  const at = (share: number): number => levels[Math.floor(share * (levels.length - 1))] ?? -100;
+  return at(0.5) < QUIET_LIMITS.loudDb && at(0.9) - at(0.1) < QUIET_LIMITS.swingDb;
+}
+
 export type SteadyVerdict = "steady" | "level-changes" | "frequency-changes" | "too-quiet" | "clipped";
 
 export interface Steadiness {

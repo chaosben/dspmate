@@ -34,8 +34,8 @@ With an audio interface DSPMate can listen as well, either through **Y cables** 
 
 - **Live signal**: the spectrum stands behind the curve of every equalizer, in front of the unit with Y cables, of the room with the microphone.
 - **Ring-out** (*Assistants*): DSPMate raises the outputs step by step, notices which frequency begins to feed back, pulls the level down and sets a
-  narrow filter. It only cuts, uses free bands only, and puts the outputs back in the end. **So far it has been tried in a simulated room only**, not
-  yet with loudspeakers.
+  narrow filter. It only cuts, uses free bands only, and puts the outputs back in the end. **So far it has been tried with
+  one loudspeaker on the DSP 206 and a Y cable**, not yet with the i2600, with the measurement microphone or at an event.
 
 | | Y cables | Measurement microphone |
 |---|---|---|
@@ -78,4 +78,7 @@ firmware version.
 
 ## Licence
 
-[MIT](LICENSE). Software and icons used: [public/third-party.txt](public/third-party.txt).
+Copyright (c) 2026 Benjamin Schwarze. DSPMate is free software under the [GNU General Public License, version 3](LICENSE): you may use, change and
+pass it on, and whoever passes on a changed version has to do so under the same licence and with its source code.
+
+Software and icons used: [public/third-party.txt](public/third-party.txt).

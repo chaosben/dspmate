@@ -22,6 +22,10 @@ export const RINGING = {
   growDb: 7,
   growDbPerSecond: 8,
   lineDb: 2,
+  /** Growing slowly: a loop with a long way round, such as a digital mixer or a computer in between, just beyond its limit. */
+  slowMs: 1600,
+  slowDb: 6,
+  slowDbPerSecond: 3,
   /** Growing fast: so much that waiting longer costs more than a doubt. */
   fastMs: 110,
   fastDb: 16,
@@ -98,7 +102,7 @@ export class RingingDetector {
   }
 
   #judged({ points, overtones }: Track, at: number, binHz: number): Finding["kind"] | undefined {
-    const { growMs, growDb, growDbPerSecond, lineDb, fastMs, fastDb, standMs, standOverDb, standDropDb, wanderRatio, loudOverDb, loudMs } = RINGING;
+    const { growMs, growDb, growDbPerSecond, lineDb, fastMs, fastDb, slowMs, slowDb, slowDbPerSecond, standMs, standOverDb, standDropDb, wanderRatio, loudOverDb, loudMs } = RINGING;
     const since = (ms: number) => points.filter((point) => at - point.at <= ms);
     const age = at - (points[0]?.at ?? at);
     const last = points.at(-1);
@@ -109,12 +113,12 @@ export class RingingDetector {
       const frequencies = part.map(({ frequency }) => frequency);
       return Math.max(...frequencies) - Math.min(...frequencies) <= Math.max(0.6 * binHz, wanderRatio * last.frequency);
     };
-    for (const [ms, least, count] of [[fastMs, fastDb, 4], [growMs, growDb, 5]] as const) {
+    for (const [ms, least, perSecond, count] of [[fastMs, fastDb, growDbPerSecond, 4], [growMs, growDb, growDbPerSecond, 5], [slowMs, slowDb, slowDbPerSecond, 10]] as const) {
       if (age < ms) continue;
       const part = since(ms + 40);
       const { slope, off } = line(part.map((point) => [point.at / 1000, point.db]));
       const grown = last.db - (part[0]?.db ?? last.db);
-      if (part.length >= count && grown >= least && slope >= growDbPerSecond && off <= lineDb && steady(part)) return "growing";
+      if (part.length >= count && grown >= least && slope >= perSecond && off <= lineDb && steady(part)) return "growing";
     }
     if (age >= standMs) {
       const part = since(standMs);

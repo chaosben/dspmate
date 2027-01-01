@@ -6,8 +6,10 @@
  */
 
 import { highest, isNumeric, lowest, nearest, stepped, type BlockChange, type BlockPath, type BlockValues, type CanonicalState, type Constraint, type NumericConstraint } from "../catalogue/index.ts";
+import { bandResponse } from "../analysis/response.ts";
 import { levelOf } from "../analysis/level.ts";
 import { refined, RINGING, RingingDetector, standsOut, toneLevel, type Finding, type Ignored } from "../analysis/ringing.ts";
+import { spares, type Sound } from "../analysis/tone-change.ts";
 import { windowLength, type SampleSource } from "../analysis/source.ts";
 import { SpectrumAnalyser, type Spectrum } from "../analysis/spectrum.ts";
 import type { BlockInstance, DeviceProfile, Items, Slot } from "../profiles/types.ts";
@@ -23,9 +25,11 @@ export const RING_OUT = {
   /** While something is rising already. */
   smallStepDb: 0.5,
   listenMs: 1200,
-  restlessMs: 1500,
+  /** As long as something keeps rising, at most. */
+  restlessMs: 4000,
   /** At the wanted level a slow loop gets more time to show. */
-  lastListenMs: 4000,
+  lastListenMs: 10_000,
+  lastRestlessMs: 15_000,
   /** Back from the level at which it rang, and where it goes when that does not help, from the start level. */
   pullDb: 6,
   belowStartDb: -6,
@@ -42,11 +46,22 @@ export const RING_OUT = {
   sharedDb: 6,
   cutDb: 3,
   deepestDb: -12,
+  /** Several filters at one place take no more than this. */
+  deepestTogetherDb: -18,
+  /** A step smaller than this is not worth a try. */
+  leastCutDb: 1,
   /** A filter has to be wider than the unit's frequency grid is coarse. */
   gridShare: 0.7,
   narrowestQ: 30,
   widestQ: 6,
   widerBy: 0.7,
+  /** A tone this close to a filter, in octaves, widens it instead of taking a band of its own: while bands are free, and when none is left. */
+  joinOctaves: 1 / 12,
+  lastJoinOctaves: 1 / 6,
+  /** While bands are free it does so only if the sound loses no more than this many times what the lesser band would cost. */
+  joinCost: 2.5,
+  /** Two readings of one tone. */
+  sameShare: 0.012,
   /** The audio has stopped when its clock stands still for this long. */
   stalledMs: 600,
   limitedMs: 400,
@@ -56,7 +71,8 @@ export const RING_OUT = {
 } as const;
 
 export type Outcome =
-  | "reached" | "bands-used" | "no-help" | "limited" | "range-end"
+  /** `tone-limit`: more would change the sound too much. */
+  | "reached" | "tone-limit" | "bands-used" | "no-help" | "limited" | "range-end"
   | "stopped" | "audio-lost" | "hidden" | "link-lost" | "refused"
   /** A tone kept growing with the outputs below their start level; the inputs are muted now. */
   | "stubborn";
@@ -67,12 +83,18 @@ export interface Filter {
   readonly frequency: number;
   readonly q: number;
   readonly gain: number;
+  /** What it is there for, and how far each has to come down. */
+  readonly tones: readonly { readonly frequency: number; readonly db: number }[];
 }
+
+/** A known reserve, or as much as the sound allows. */
+export type Goal = { readonly kind: "reserve"; readonly db: number } | { readonly kind: "most"; readonly sound: Sound };
+export const wantedOf = (goal: Goal): number => (goal.kind === "reserve" ? goal.db : RING_OUT.reserveDb.max);
 
 export interface RingOutSetup {
   readonly inputs: readonly number[];
   readonly outputs: readonly number[];
-  readonly reserveDb: number;
+  readonly goal: Goal;
   /** Per input. */
   readonly maxFilters: number;
 }
@@ -154,6 +176,38 @@ const idle = (band: BlockValues): boolean => band["bypassed"] === true || (WITH_
 export function freeBands(view: CanonicalState, equalizer: Equalizer): BlockPath[] {
   const paths = Array.from({ length: equalizer.count }, (_, n) => `${equalizer.path}.${n}`).filter((path) => idle(valuesAt(view, path)));
   return [...paths.filter((path) => valuesAt(view, path)["bypassed"] !== true), ...paths.filter((path) => valuesAt(view, path)["bypassed"] === true)];
+}
+
+/** More than all the distances an equalizer can add up to, in octaves. */
+const WRONG_SIDE = 1000;
+
+/**
+ * The same filters on the bands where one looks for them: rising in frequency, on the right side of the bands that were in use before,
+ * and otherwise near the frequency a free band stood at. `before` is the state without the filters.
+ */
+export function inOrder(filters: readonly Filter[], before: CanonicalState, equalizer: Equalizer): Filter[] {
+  const free = freeBands(before, equalizer);
+  const on = free.filter((path) => valuesAt(before, path)["bypassed"] !== true);
+  // one that was switched off is taken only when the others do not suffice
+  const allowed = new Set(free.slice(0, Math.max(filters.length, on.length)));
+  const bands = Array.from({ length: equalizer.count }, (_, n) => `${equalizer.path}.${n}`).map((path) => ({ path, frequency: Number(valuesAt(before, path)["frequency"]) }));
+  const fixed = bands.map((band, n) => ({ ...band, n })).filter(({ path }) => !free.includes(path));
+  const costOf = (filter: Filter, n: number): number =>
+    Math.abs(Math.log2(filter.frequency / (bands[n]?.frequency ?? filter.frequency))) + WRONG_SIDE * fixed.filter((band) => band.n < n !== band.frequency <= filter.frequency).length;
+  const place = ([filter, ...rest]: readonly Filter[], from: number): { readonly cost: number; readonly placed: Filter[] } => {
+    if (filter === undefined) return { cost: 0, placed: [] };
+    let best: { cost: number; placed: Filter[] } = { cost: Infinity, placed: [] };
+    for (let n = from; n < bands.length - rest.length; n += 1) {
+      const path = bands[n]?.path;
+      if (path === undefined || !allowed.has(path)) continue;
+      const others = place(rest, n + 1);
+      const cost = costOf(filter, n) + others.cost;
+      if (cost < best.cost - 1e-9) best = { cost, placed: [{ ...filter, path }, ...others.placed] };
+    }
+    return best;
+  };
+  const { placed } = place(filters.toSorted((a, b) => a.frequency - b.frequency), 0);
+  return placed.length === filters.length ? placed : [...filters];
 }
 
 /** `graphic-off`: a graphic equalizer stops working. `curve-on`: bands begin to work that were set but out of the way. */
@@ -238,6 +292,48 @@ export function loweringFrom(stored: string, model: string, view: CanonicalState
   });
 }
 
+const valuesOf = ({ frequency, q, gain }: Filter, { switched }: Equalizer): BlockValues => ({ type: "peak", frequency, q, gain, ...(switched ? { bypassed: false } : {}) });
+
+const octaves = (a: number, b: number): number => Math.abs(Math.log2(a / b));
+const deepestOf = ({ gain }: Equalizer): number => Math.max(RING_OUT.deepestDb, lowest(gain));
+type Shape = Pick<Filter, "frequency" | "q" | "gain">;
+export const cutAt = ({ frequency, q, gain }: Shape, at: number): number => bandResponse({ type: "peak", frequency, q, gain })(at);
+
+/** What a cut takes from the sound: its area, near enough. */
+const lossOf = ({ gain, q }: Shape): number => -gain / q;
+/** Whether one band in place of two is worth the band it saves. */
+const worthJoining = (joint: Shape, one: Shape, other: Shape): boolean =>
+  lossOf(joint) <= Math.max(lossOf(one), lossOf(other)) + RING_OUT.joinCost * Math.min(lossOf(one), lossOf(other));
+
+/** What a tone gets that has no filter near it: as narrow as the unit's frequency grid allows. */
+function narrow(frequency: number, equalizer: Equalizer, cutDb: number = RING_OUT.cutDb): Shape {
+  const at = nearest(equalizer.frequency, frequency);
+  const grid = Math.abs(stepped(equalizer.frequency, at, 1) - stepped(equalizer.frequency, at, -1)) / 2 / at;
+  return { frequency: at, q: nearest(equalizer.q, Math.min(RING_OUT.narrowestQ, RING_OUT.gridShare / Math.max(grid, 1e-6))), gain: nearest(equalizer.gain, -cutDb) };
+}
+
+/** The one band that brings all these tones down far enough and takes the least of everything else; no narrower than `narrowest`. */
+export function joined(tones: Filter["tones"], narrowest: number, equalizer: Equalizer): Shape | undefined {
+  const frequencies = tones.map(({ frequency }) => frequency);
+  const [low, high] = [Math.min(...frequencies), Math.max(...frequencies)];
+  const PLACES = 8;
+  const places = [...new Set(Array.from({ length: PLACES + 1 }, (_, n) => nearest(equalizer.frequency, low * (high / low) ** (n / PLACES))))];
+  const widths: number[] = [];
+  for (let q = narrowest; q >= RING_OUT.widestQ; q *= 0.95) widths.push(nearest(equalizer.q, q));
+  // the middle first: it wins where others are as good
+  places.sort((a, b) => octaves(a, Math.sqrt(low * high)) - octaves(b, Math.sqrt(low * high)));
+  let best: (Shape & { readonly loss: number }) | undefined;
+  for (const frequency of places) {
+    for (let db = Math.max(deepestOf(equalizer), Math.min(...tones.map((tone) => tone.db))); db >= deepestOf(equalizer); db -= 0.5) {
+      const gain = nearest(equalizer.gain, db);
+      // what the grid of a unit rounds away
+      const q = widths.find((width) => tones.every((tone) => cutAt({ frequency, q: width, gain }, tone.frequency) <= tone.db + 0.2));
+      if (q !== undefined && -gain / q < (best?.loss ?? Infinity) - 1e-9) best = { frequency, q, gain, loss: -gain / q };
+    }
+  }
+  return best === undefined ? undefined : { frequency: best.frequency, q: best.q, gain: best.gain };
+}
+
 // --- the run --------------------------------------------------------------------------------------
 
 /** Short enough to react, long enough to tell tones apart. */
@@ -286,7 +382,9 @@ export class RingOut {
   readonly #fine: SpectrumAnalyser;
   readonly #paused: readonly BlockChange[];
   /** The highest raise every output can follow. */
-  readonly #ceilingDb: number;
+  #ceilingDb: number;
+  /** Why the ceiling has come down since. */
+  #cappedBy: Outcome | undefined;
 
   #phase: RingOutState["phase"] = "starting";
   #raise = 0;
@@ -297,6 +395,7 @@ export class RingOut {
   #limitBefore: number | undefined;
   #quietAt: number | undefined;
   #outcome: Outcome | undefined;
+  #sorted = false;
   /** When the unit had taken everything the phase asked of it. */
   #since: number | undefined;
   #audio = { time: -1, at: 0 };
@@ -370,7 +469,13 @@ export class RingOut {
     if (session.pending) this.#since = undefined;
     else this.#since ??= now;
     if (this.#phase === "returning") {
-      if (this.#since !== undefined) this.#leave();
+      if (this.#since === undefined) return;
+      if (!this.#sorted) {
+        this.#sorted = true;
+        if (this.#sort()) return;
+      }
+      if (this.#raise !== 0) this.#setRaise(0);
+      else this.#leave();
       return;
     }
     const { time } = source;
@@ -416,10 +521,11 @@ export class RingOut {
     if (this.#since === undefined) return;
     const restless = this.#ears.some(({ detector }) => detector.restless);
     if (this.#limited(now) && !restless) return this.#finish("limited");
-    const due = (this.#raise >= wanted ? RING_OUT.lastListenMs : RING_OUT.listenMs) + (restless ? RING_OUT.restlessMs : 0);
+    const last = this.#raise >= wanted;
+    const due = restless ? (last ? RING_OUT.lastRestlessMs : RING_OUT.restlessMs) : last ? RING_OUT.lastListenMs : RING_OUT.listenMs;
     if (now - this.#since < due) return;
     this.#quietAt = Math.max(this.#quietAt ?? -Infinity, this.#raise);
-    if (this.#raise >= wanted) return this.#finish(wanted < this.#options.reserveDb ? "range-end" : "reached");
+    if (this.#raise >= wanted) return this.#finish(this.#cappedBy ?? (wanted < wantedOf(this.#options.goal) ? "range-end" : "reached"));
     this.#climb(this.#raise + (restless ? RING_OUT.smallStepDb : RING_OUT.stepDb));
   }
 
@@ -481,50 +587,127 @@ export class RingOut {
     for (const input of tone.ears.flatMap(({ inputs }) => inputs)) {
       if (done.has(input)) continue;
       const problem = this.#cut(input, tone.frequency, done);
-      if (problem !== undefined) return this.#finish(problem);
+      if (problem === undefined) continue;
+      // with no reserve asked for, the level just below is the answer, once it has proved quiet
+      if (this.#options.goal.kind === "reserve" || problem === "refused" || tone.raiseDb < RING_OUT.stepDb) return this.#finish(problem);
+      this.#cappedBy = problem;
+      this.#ceilingDb = tone.raiseDb - RING_OUT.stepDb;
+      for (const { detector } of this.#ears) detector.reset();
+      return this.#climb(tone.raiseDb - RING_OUT.resumeDb);
     }
     this.#phase = "filtering";
     this.#since = undefined;
     for (const { detector } of this.#ears) detector.reset();
   }
 
-  /** One step more against a frequency on one input: deeper, then wider, or a new band. */
-  #cut(input: number, frequency: number, done: Set<number>): "bands-used" | "no-help" | "refused" | undefined {
-    const { session, maxFilters } = this.#options;
+  /** One step more against a frequency on one input: a filter near it deeper or wider, or a new band. */
+  #cut(input: number, frequency: number, done: Set<number>): "bands-used" | "no-help" | "tone-limit" | "refused" | undefined {
+    const { session, maxFilters, goal } = this.#options;
     const equalizer = equalizerOf(this.#profile, input);
     if (equalizer === undefined) return "refused";
     const mine = this.#filters.filter((filter) => filter.input === input);
-    const near = mine.find((filter) => Math.abs(frequency / filter.frequency - 1) < 0.6 / filter.q);
-    let next: Filter;
-    if (near === undefined) {
-      const [path] = freeBands(session.view, equalizer).filter((free) => !mine.some((filter) => filter.path === free));
-      if (path === undefined || mine.length >= maxFilters) return "bands-used";
-      const at = nearest(equalizer.frequency, frequency);
-      const grid = Math.abs(stepped(equalizer.frequency, at, 1) - stepped(equalizer.frequency, at, -1)) / 2 / at;
-      const q = nearest(equalizer.q, Math.min(RING_OUT.narrowestQ, RING_OUT.gridShare / Math.max(grid, 1e-6)));
-      next = { input, path, frequency: at, q, gain: nearest(equalizer.gain, -RING_OUT.cutDb) };
-    } else {
-      const deepest = Math.max(RING_OUT.deepestDb, lowest(equalizer.gain));
-      if (near.gain > deepest) next = { ...near, gain: nearest(equalizer.gain, Math.max(deepest, near.gain - RING_OUT.cutDb)) };
-      else if (near.q > RING_OUT.widestQ) next = { ...near, q: nearest(equalizer.q, near.q * RING_OUT.widerBy) };
-      else return "no-help";
+    // of several for this tone, the one with the most left to give
+    const [known] = mine.filter(({ tones }) => tones.some((tone) => Math.abs(frequency / tone.frequency - 1) < RING_OUT.sameShare)).sort((a, b) => b.gain - a.gain);
+    const places = [frequency, ...mine.map((filter) => filter.frequency).filter((at) => octaves(at, frequency) <= RING_OUT.joinOctaves)];
+    const together = Math.min(...places.map((at) => mine.reduce((db, filter) => db + cutAt(filter, at), 0)));
+    const step = Math.min(RING_OUT.cutDb, together - RING_OUT.deepestTogetherDb);
+    if (step < RING_OUT.leastCutDb) return "no-help";
+    const [path] = mine.length >= maxFilters ? [] : freeBands(session.view, equalizer).filter((free) => !mine.some((filter) => filter.path === free));
+    let next = known === undefined ? this.#widened(mine, frequency, equalizer, path !== undefined) : this.#stronger(known, frequency, equalizer, step);
+    // wider costs the sound a lot and brings little where the filter is at its deepest: a second narrow one does more
+    if (known !== undefined && next !== undefined && path !== undefined && (next.q < known.q || cutAt(next, frequency) > cutAt(known, frequency) - step / 2)) next = undefined;
+    if (next === undefined) {
+      if (path === undefined) return known === undefined ? "bands-used" : "no-help";
+      const shape = narrow(frequency, equalizer, step);
+      next = { input, path, ...shape, tones: [{ frequency, db: shape.gain }] };
     }
-    const { path, q, gain } = next;
+    // one that has grown close to another takes its place as well, and has to do what both did together
+    const left: BlockPath[] = [];
+    const replaced = mine.filter(({ path: old }) => old === next?.path);
+    for (const other of mine) {
+      if (other.path === next.path || octaves(other.frequency, next.frequency) > RING_OUT.joinOctaves) continue;
+      const now = next.tones.map((tone) => ({ ...tone, db: tone.db + cutAt(other, tone.frequency) }));
+      const tones: Filter["tones"] = [
+        ...now,
+        ...other.tones.filter((tone) => !now.some(({ frequency: at }) => Math.abs(tone.frequency / at - 1) < RING_OUT.sameShare))
+          .map((tone) => ({ ...tone, db: replaced.reduce((db, filter) => db + cutAt(filter, tone.frequency), tone.db) })),
+      ];
+      const shape = joined(tones, Math.min(next.q, other.q), equalizer);
+      if (shape === undefined || !worthJoining(shape, next, other)) continue;
+      next = { ...next, ...shape, tones };
+      left.push(other.path);
+      replaced.push(other);
+    }
+    const { path: taken } = next;
+    if (goal.kind === "most" && !spares([...mine.filter(({ path }) => path !== taken && !left.includes(path)), next], goal.sound)) return "tone-limit";
     const old = session.view;
-    if (!this.#change([{ path, values: { type: "peak", frequency: next.frequency, q, gain, ...(equalizer.switched ? { bypassed: false } : {}) } }])) return "refused";
+    const changes = [{ path: next.path, values: valuesOf(next, equalizer) }, ...left.map((path) => ({ path, values: valuesAt(this.before, path) }))];
+    if (!this.#change(changes)) return "refused";
     this.#note(next);
+    this.#drop(left);
     // coupled inputs have moved along; they need no filter of their own
     for (const other of this.#options.inputs) {
-      const twin = path.replace(`in.${input}.`, `in.${other}.`);
-      if (other !== input && old[twin] !== undefined && JSON.stringify(old[twin]) !== JSON.stringify(session.view[twin])) {
-        this.#note({ ...next, input: other, path: twin });
+      const twin = (path: BlockPath): BlockPath => path.replace(`in.${input}.`, `in.${other}.`);
+      const there = twin(next.path);
+      if (other !== input && old[there] !== undefined && JSON.stringify(old[there]) !== JSON.stringify(session.view[there])) {
+        this.#note({ ...next, input: other, path: there });
+        this.#drop(left.map(twin));
         done.add(other);
       }
     }
     return undefined;
   }
+  /** It rang again at a tone the filter is there for. */
+  #stronger(filter: Filter, frequency: number, equalizer: Equalizer, step: number): Filter | undefined {
+    const deepest = deepestOf(equalizer);
+    // a band for several tones may do more at one of them than that one asked for, and it rang all the same
+    const tones = filter.tones.map((tone) =>
+      Math.abs(frequency / tone.frequency - 1) < RING_OUT.sameShare ? { ...tone, db: Math.max(deepest, Math.min(tone.db, cutAt(filter, tone.frequency)) - step) } : tone);
+    const shape = tones.length > 1 && JSON.stringify(tones) !== JSON.stringify(filter.tones) ? joined(tones, filter.q, equalizer) : undefined;
+    if (shape !== undefined && cutAt(shape, frequency) < cutAt(filter, frequency) - 0.2) return { ...filter, ...shape, tones };
+    if (filter.gain > deepest) return { ...filter, tones, gain: nearest(equalizer.gain, Math.max(deepest, filter.gain - step)) };
+    if (filter.q > RING_OUT.widestQ) return { ...filter, tones, q: nearest(equalizer.q, filter.q * RING_OUT.widerBy) };
+    return undefined;
+  }
+  /** The nearest filter, made to cover this tone too; `undefined`: none is near enough, or a band of its own does less harm. */
+  #widened(mine: readonly Filter[], frequency: number, equalizer: Equalizer, free: boolean): Filter | undefined {
+    const near = mine.filter((filter) => octaves(filter.frequency, frequency) <= (free ? RING_OUT.joinOctaves : RING_OUT.lastJoinOctaves)).sort((a, b) => octaves(a.frequency, frequency) - octaves(b.frequency, frequency));
+    for (const filter of near) {
+      // it rang in spite of what the filter does there already
+      const db = Math.max(deepestOf(equalizer), cutAt(filter, frequency) - RING_OUT.cutDb);
+      const tones = [...filter.tones, { frequency, db }];
+      const shape = joined(tones, filter.q, equalizer);
+      if (shape !== undefined && (!free || worthJoining(shape, filter, narrow(frequency, equalizer)))) return { ...filter, ...shape, tones };
+    }
+    return undefined;
+  }
+  #drop(paths: readonly BlockPath[]): void {
+    this.#filters = this.#filters.filter(({ path }) => !paths.includes(path));
+  }
   #note(filter: Filter): void {
     this.#filters = [...this.#filters.filter(({ path }) => path !== filter.path), filter];
+  }
+
+  /** Moves the filters to the bands where one looks for them; `false`: they are there already. */
+  #sort(): boolean {
+    const moved = this.#options.inputs.flatMap((input) => {
+      const equalizer = equalizerOf(this.#profile, input);
+      const old = this.#filters.filter((filter) => filter.input === input);
+      if (equalizer === undefined || old.length === 0) return [];
+      const filters = inOrder(old, this.before, equalizer);
+      const left = old.filter(({ path }) => !filters.some((filter) => filter.path === path));
+      const changed = filters.filter(({ path, frequency }) => !old.some((filter) => filter.path === path && filter.frequency === frequency));
+      return [{ filters, changes: [
+        ...changed.map((filter) => ({ path: filter.path, values: valuesOf(filter, equalizer) })),
+        ...left.map(({ path }) => ({ path, values: valuesAt(this.before, path) })),
+      ] }];
+    });
+    const changes = moved.flatMap((entry) => entry.changes);
+    if (changes.length === 0) return false;
+    // for a moment a cut is missing: where it rang at the start level already, that has to happen further down
+    if ((this.#limitBefore ?? Infinity) <= 0) this.#setRaise(RING_OUT.belowStartDb, true);
+    if (this.#change(changes)) this.#filters = moved.flatMap(({ filters }) => filters);
+    return true;
   }
 
   #finish(outcome: Outcome): void {
@@ -543,7 +726,7 @@ export class RingOut {
 
   // --- tools --------------------------------------------------------------------------------------
 
-  get #wantedDb(): number { return Math.min(this.#options.reserveDb, this.#ceilingDb); }
+  get #wantedDb(): number { return Math.min(wantedOf(this.#options.goal), this.#ceilingDb); }
 
   #climb(raise: number): void {
     this.#phase = "listening";

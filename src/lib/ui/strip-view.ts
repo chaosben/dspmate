@@ -5,7 +5,7 @@ import { isNumeric, lowest, type Constraint, type NumericConstraint, type ParamI
 import { clampAgcThreshold } from "../profiles/tool-rules.ts";
 import type { BlockInstance, Slot, Strip } from "../profiles/types.ts";
 import { isDynamics } from "./dynamics.ts";
-import { bandResponse, filterResponse, graphicResponse, type Response } from "./response.ts";
+import { bandResponse, filterResponse, graphicResponse, type Response } from "../analysis/response.ts";
 
 /** Blocks every strip shows beside its fader instead of in the chain; coupling has its place on the routing page. */
 const BESIDE: ReadonlySet<string> = new Set(["name", "gain", "mute", "polarity", "link"]);

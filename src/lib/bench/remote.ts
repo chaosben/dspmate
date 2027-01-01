@@ -3,8 +3,12 @@
  * the names a screen reader would read. Loaded by the development server only, and only with `?remote` in the address.
  */
 
+import { RINGING } from "../analysis/ringing.ts";
+import { peaksOf } from "../analysis/spectrum.ts";
 import { DEVICES } from "../profiles/registry.ts";
 import { device } from "../ui/device.svelte.ts";
+import { ringOut } from "../ui/ring-out.svelte.ts";
+import { soundCard } from "../ui/sound-card.svelte.ts";
 
 export type Step =
   /** What can be operated and what is written on the page. */
@@ -117,10 +121,19 @@ const look = () => ({
   }),
 });
 
+/** The narrow tones in front of the first input, or in the room. */
+function tones(): readonly string[] {
+  const spectrum = soundCard.spectrum([{ input: 0, db: 0 }]);
+  if (spectrum === undefined) return [];
+  const { lowHz, highHz } = RINGING;
+  return peaksOf(spectrum, { lowHz, highHz, floorDb: -95, overDb: 10 }).toSorted((a, b) => b.db - a.db).slice(0, 6).map(({ frequency, db, over }) => `${frequency.toFixed(1)} Hz ${db.toFixed(1)} dB, ${over.toFixed(0)} over`);
+}
+
 /** Never the password: it is in none of these. */
 const state = (paths: readonly string[] = []) => ({
   phase: device.phase.kind, model: device.profile?.identity.model, identity: device.identity, demo: device.demo,
   pending: device.pending, busy: device.busy, loaded: device.loaded, lock: device.lock, canUndo: device.canUndo, meters: device.meters,
+  ringOut: ringOut.state, soundCard: { open: soundCard.source !== undefined, label: soundCard.source?.label, listening: soundCard.listening, levels: soundCard.levels, gains: soundCard.gains, quiet: soundCard.quiet, tones: tones() },
   problem: device.problem, farewell: device.farewell, notices: device.notices.map(({ kind, text }) => `${kind}: ${text}`),
   question: device.question === undefined ? undefined : { title: device.question.title, lines: device.question.lines, action: device.question.action },
   values: Object.fromEntries(Object.entries(device.view).filter(([path]) => paths.some((start) => path === start || path.startsWith(`${start}.`)))),

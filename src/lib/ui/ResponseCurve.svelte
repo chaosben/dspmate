@@ -3,7 +3,7 @@
   import { nearest, stepped, type BlockPath } from "../catalogue/index.ts";
   import { device } from "./device.svelte.ts";
   import { locale } from "./locale.svelte.ts";
-  import { summed, type Response } from "./response.ts";
+  import { summed, type Response } from "../analysis/response.ts";
   import { soundCard } from "./sound-card.svelte.ts";
   import { SPECTRUM_DB } from "./spectrum-scale.ts";
   import SpectrumLayer from "./SpectrumLayer.svelte";

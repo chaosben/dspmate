@@ -1,7 +1,7 @@
 /** The audio interface, as the components see it: where it listens, which channel carries what, and live spectra. */
 
 import type { CanonicalState } from "../catalogue/index.ts";
-import { judgeGain, levelOf, type GainVerdict } from "../analysis/level.ts";
+import { isQuiet, judgeGain, levelOf, type GainVerdict } from "../analysis/level.ts";
 import { windowLength, type SampleSource } from "../analysis/source.ts";
 import { mixed, SpectrumAnalyser, type Spectrum } from "../analysis/spectrum.ts";
 import { openRoom } from "../assistants/room.ts";
@@ -49,6 +49,8 @@ class SoundCard {
   /** Per channel. */
   levels = $state.raw<readonly number[]>([]);
   gains = $state.raw<readonly GainVerdict[]>([]);
+  /** Per channel: nothing plays and nobody speaks. */
+  quiet = $state.raw<readonly boolean[]>([]);
   style = $state<SpectrumStyle>(remembered("spectrum") === "thirds" ? "thirds" : "fine");
 
   #analyser: SpectrumAnalyser | undefined;
@@ -116,6 +118,7 @@ class SoundCard {
     this.source = undefined;
     this.levels = [];
     this.gains = [];
+    this.quiet = [];
     this.#spectra.clear();
     await source?.close();
   }
@@ -170,6 +173,7 @@ class SoundCard {
       this.#readings = this.#readings.map((readings, channel) => [...readings, now[channel] ?? { rmsDb: -Infinity, peakDb: -Infinity }].slice(-JUDGED_READINGS));
       this.levels = now.map(({ rmsDb }) => rmsDb);
       this.gains = this.#readings.map(judgeGain);
+      this.quiet = this.#readings.map(isQuiet);
     }
     for (const draw of this.#frames) draw();
   }

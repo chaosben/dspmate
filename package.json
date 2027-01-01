@@ -27,7 +27,7 @@
     "vite": "^8.4.6",
     "vitest": "^4.1.11"
   },
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "homepage": "https://dspmate.theunknownones.net",
   "author": "Benjamin Schwarze",
   "repository": {

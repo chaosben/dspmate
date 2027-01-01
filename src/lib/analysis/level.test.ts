@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { judgeGain, judgeSteadiness, levelOf, strongestFrequency, type Reading, judgePath } from "./level.ts";
+import { isQuiet, judgeGain, judgeSteadiness, levelOf, strongestFrequency, type Reading, judgePath } from "./level.ts";
 
 const sine = (length: number, amplitude: number): Float32Array =>
   Float32Array.from({ length }, (_, n) => amplitude * Math.sin((2 * Math.PI * 64 * n) / length));
@@ -23,6 +23,21 @@ describe("input gain", () => {
     expect(judgeGain([])).toBe("too-quiet");
   });
   it("is clipped by a single moment, however quiet the rest", () => expect(judgeGain([reading(-70), reading(-6, 1000, 0), reading(-70)])).toBe("clipped"));
+});
+
+describe("silence before a test", () => {
+  const swinging = (middle: number, swing: number) => Array.from({ length: 42 }, (_, n) => reading(middle + (swing / 2) * Math.sin(n)));
+  it("is what a room makes by itself, with a cough in it or not", () => {
+    expect(isQuiet(swinging(-73, 3))).toBe(true);
+    expect(isQuiet([...swinging(-73, 3), reading(-40), reading(-45)])).toBe(true);
+    expect(isQuiet([reading(-Infinity), reading(-Infinity)])).toBe(true);
+    expect(isQuiet([])).toBe(true);
+  });
+  it("is not music, loud or soft, nor speech with its pauses", () => {
+    expect(isQuiet(swinging(-46, 5))).toBe(false);
+    expect(isQuiet(swinging(-65, 9))).toBe(false);
+    expect(isQuiet(Array.from({ length: 42 }, (_, n) => reading(n % 7 < 4 ? -48 : -72)))).toBe(false);
+  });
 });
 
 describe("strongest frequency", () => {

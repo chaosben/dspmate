@@ -10,7 +10,8 @@ import { openSession, type DeviceSession } from "../session/device-session.ts";
 import type { AnyDriver } from "../protocol/driver.ts";
 import type { Link } from "../transport/link.ts";
 import { curveParts } from "../ui/strip-view.ts";
-import { consequencesOf, equalizerOf, freeBands, loweringFrom, RingOut, suits, type RingOutOptions } from "./ring-out.ts";
+import { consequencesOf, cutAt, equalizerOf, freeBands, inOrder, joined, loweringFrom, RingOut, suits, type RingOutOptions } from "./ring-out.ts";
+import { spares, type Sound } from "../analysis/tone-change.ts";
 import type { Listening } from "./signal-path.ts";
 import { openRoom, type Mode, type Room, type RoomOptions } from "./room.ts";
 
@@ -60,7 +61,7 @@ const CABLES: Listening = { at: "inputs", wiring: [0, 1] };
 /** The simulated measurement microphone follows the inputs. */
 const MICROPHONE: Listening = { at: "room", channel: 2 };
 const begin = ({ session, room }: Rig, options: Partial<RingOutOptions> = {}): RingOut =>
-  new RingOut({ session, source: room, listening: CABLES, inputs: [0, 1], outputs: [0, 1, 2, 3, 4, 5], reserveDb: 6, maxFilters: 6, now: () => Date.now(), ...options });
+  new RingOut({ session, source: room, listening: CABLES, inputs: [0, 1], outputs: [0, 1, 2, 3, 4, 5], goal: { kind: "reserve", db: 6 }, maxFilters: 6, now: () => Date.now(), ...options });
 
 async function run(assistant: RingOut, until: (assistant: RingOut) => boolean = ({ state }) => state.phase === "finished", seconds = 240): Promise<void> {
   for (let n = 0; n < (seconds * 1000) / TICK_MS && !until(assistant); n += 1) {
@@ -76,7 +77,7 @@ const bandsOf = (profile: DeviceProfile, view: CanonicalState, input: number) =>
   return Array.from({ length: equalizer?.count ?? 0 }, (_, n) => view[`${equalizer?.path}.${n}`] ?? {});
 };
 
-const ONE: readonly Mode[] = [{ input: 0, frequency: 2517, marginDb: 2, loopMs: 14 }];
+const ONE: readonly Mode[] = [{ input: 0, frequency: 6120, marginDb: 1.6, loopMs: 14 }];
 
 describe.each([["i2600", i2600], ["DSP 206", dsp206]] as const)("%s", (_name, profile) => {
   it("rings a room out to the wanted reserve and leaves everything else as it was", async () => {
@@ -96,7 +97,7 @@ describe.each([["i2600", i2600], ["DSP 206", dsp206]] as const)("%s", (_name, pr
     const { session, start } = at;
     expect(session.pending).toBe(false);
     expect(gains(session.view)).toEqual(gains(start));
-    for (const wanted of [2517, 803, 4140, 317]) expect(state.filters.some(({ input, frequency }) => input === 0 && Math.abs(frequency / wanted - 1) < 0.02), `${wanted} Hz`).toBe(true);
+    for (const wanted of [6120, 803, 4140, 317]) expect(state.filters.some(({ input, frequency }) => input === 0 && Math.abs(frequency / wanted - 1) < 0.02), `${wanted} Hz`).toBe(true);
     for (const { path, gain } of state.filters) {
       expect(gain).toBeLessThan(0);
       expect(gain).toBeGreaterThanOrEqual(-12);
@@ -107,6 +108,17 @@ describe.each([["i2600", i2600], ["DSP 206", dsp206]] as const)("%s", (_name, pr
       if (band["gain"] !== 0 && band["bypassed"] !== true) expect(bandsOf(profile, session.view, 0)[n]).toEqual(band);
     });
     expect(session.reserved).toBe(false);
+    // each filter is where the list says, and nothing is left on the band it had during the run
+    for (const input of [0, 1]) {
+      const mine = state.filters.filter((filter) => filter.input === input);
+      expect(mine.map(({ path }) => path)).toEqual(mine.map(({ path }) => path).toSorted());
+      expect(mine.map(({ frequency }) => frequency)).toEqual(mine.map(({ frequency }) => frequency).toSorted((a, b) => a - b));
+      bandsOf(profile, session.view, input).forEach((band, n) => {
+        const filter = mine.find(({ path }) => path.endsWith(`.${n}`));
+        if (filter === undefined) expect(band).toEqual(bandsOf(profile, start, input)[n]);
+        else expect(band).toMatchObject({ type: "peak", frequency: filter.frequency, q: filter.q, gain: filter.gain });
+      });
+    }
 
     session.undo();
     expect(session.view).toEqual(start);
@@ -150,7 +162,7 @@ describe.each([["i2600", i2600], ["DSP 206", dsp206]] as const)("%s", (_name, pr
     expect(state).toMatchObject({ outcome: free < 6 ? "bands-used" : "reached", spared: 0 });
     const of = (input: number) => state.filters.filter((filter) => filter.input === input).map(({ frequency, q, gain }) => ({ frequency, q, gain }));
     expect(of(0)).toEqual(of(1));
-    for (const wanted of [2517, 803, 1262]) expect(state.filters.some(({ frequency }) => Math.abs(frequency / wanted - 1) < 0.02), `${wanted} Hz`).toBe(true);
+    for (const wanted of [6120, 803, 1262]) expect(state.filters.some(({ frequency }) => Math.abs(frequency / wanted - 1) < 0.02), `${wanted} Hz`).toBe(true);
     expect(gains(at.session.view)).toEqual(gains(at.start));
     expect(at.session.restore(assistant.before)).toEqual({ ok: true });
     expect(at.session.view).toEqual(at.start);
@@ -163,6 +175,182 @@ describe.each([["i2600", i2600], ["DSP 206", dsp206]] as const)("%s", (_name, pr
     expect(assistant.state.outcome).toBe("reached");
     expect(assistant.state.filters.length).toBeGreaterThan(0);
     expect(bandsOf(profile, at.session.view, 1)).toEqual(bandsOf(profile, at.start, 1));
+  }, 60_000);
+
+  it("the simulated room stays quiet with a flat equalizer, and rings when the outputs go up", async () => {
+    const { session, room } = await rig(profile);
+    const hear = async (): Promise<number> => {
+      for (let n = 0; n < 40; n += 1) {
+        await vi.advanceTimersByTimeAsync(250);
+        room.newest(0, 1024);
+      }
+      return Math.max(...room.tones);
+    };
+    const flat = [0, 1].flatMap((input) => bandsOf(profile, session.view, input).map((_, n) => ({ path: `${equalizerOf(profile, input)?.path}.${n}`, values: { gain: 0 } })));
+    expect(session.change(flat)).toEqual({ ok: true });
+    expect(await hear()).toBeLessThan(-90);
+    expect(session.change([0, 1, 2, 3, 4, 5].map((n) => ({ path: `out.${n}.gain`, values: { gain: 3 } })))).toEqual({ ok: true });
+    expect(await hear()).toBeGreaterThan(-10);
+  });
+
+  it.each([[3, [1000, 1030]], [4, [1000, 1040]], [5, [1000, 1025, 1050]]] as const)("one wider filter for tones within %i percent", async (_percent, frequencies) => {
+    const at = await rig(profile, { modes: frequencies.map((frequency, n) => ({ input: 0, frequency, marginDb: 1.6 + 0.9 * n, loopMs: 14 })) });
+    const assistant = begin(at, { inputs: [0] });
+    await run(assistant);
+    const { state } = assistant;
+    expect(state.outcome).toBe("reached");
+    expect(state.filters, JSON.stringify(state.filters)).toHaveLength(1);
+    const used = bandsOf(profile, at.session.view, 0).filter((band, n) => JSON.stringify(band) !== JSON.stringify(bandsOf(profile, at.start, 0)[n]));
+    expect(used).toHaveLength(1);
+    at.session.undo();
+    expect(at.session.view).toEqual(at.start);
+    at.session.redo();
+    expect(at.session.restore(assistant.before)).toEqual({ ok: true });
+    expect(at.session.view).toEqual(at.start);
+  }, 60_000);
+
+  it("a wider filter for tones 12 percent apart only when there is no other band", async () => {
+    const at = await rig(profile, { modes: [1000, 1120].map((frequency, n) => ({ input: 0, frequency, marginDb: 1.6 + 0.9 * n, loopMs: 14 })) });
+    const assistant = begin(at, { inputs: [0], maxFilters: 1 });
+    await run(assistant);
+    expect(assistant.state.outcome).toBe("reached");
+    expect(assistant.state.filters).toHaveLength(1);
+    expect(assistant.state.filters[0]?.q).toBeLessThan(15);
+  }, 60_000);
+
+  it.each([12, 30])("two filters for tones %i percent apart", async (percent) => {
+    const at = await rig(profile, { modes: [1000, 1000 + 10 * percent].map((frequency, n) => ({ input: 0, frequency, marginDb: 1.6 + 0.9 * n, loopMs: 14 })) });
+    const assistant = begin(at, { inputs: [0] });
+    await run(assistant);
+    expect(assistant.state.outcome).toBe("reached");
+    expect(assistant.state.filters).toHaveLength(2);
+  }, 60_000);
+
+  it("two filters become one when a tone between them rings, also in coupled inputs", async () => {
+    const link = profile.links.find(({ side }) => side === "input")?.membership;
+    const modes = [1000, 1070, 1035].map((frequency, n) => ({ input: 0, frequency, marginDb: [1.4, 2.4, 3.4][n] ?? 0, loopMs: 14 }));
+    const at = await rig(profile, { modes, ...(link?.kind === "modeSelected" ? { changes: [{ path: link.path, values: { [link.field]: link.value } }] } : {}) });
+    if (link?.kind === "userSelected") {
+      const coupling = at.session.operate({ kind: "link", side: "input", indices: [0, 1] });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await coupling).toEqual({ ok: true });
+    }
+    const assistant = begin(at);
+    let most = 0;
+    await run(assistant, (now) => {
+      most = Math.max(most, now.state.filters.length);
+      return finished(now);
+    });
+    expect(assistant.state.outcome).toBe("reached");
+    expect(most).toBe(4);
+    // the other unit's narrowest bands are wide enough to hold the tone between them
+    expect(assistant.state.filters, JSON.stringify(assistant.state.filters)).toHaveLength(profile === dsp206 ? 2 : 4);
+    expect(bandsOf(profile, at.session.view, 1)).toEqual(bandsOf(profile, at.session.view, 0));
+  }, 60_000);
+
+  it.each([[1022, 0], [1022, 1.5], [1028, 1.5]])("each step takes more from the tone, also beside a deep filter: %i Hz, ringing at %f dB", async (second, marginDb) => {
+    const at = await rig(profile, { modes: [{ input: 0, frequency: 1000, marginDb: -2.5, loopMs: 14 }, { input: 0, frequency: second, marginDb, loopMs: 14 }] });
+    const assistant = begin(at, { inputs: [0], goal: { kind: "reserve", db: 9 } });
+    const there = (frequency: number): number => assistant.state.filters.reduce((db, filter) => db + cutAt(filter, frequency), 0);
+    const steps: string[] = [];
+    let filters = JSON.stringify(assistant.state.filters);
+    let [before, last] = [0, 0];
+    await run(assistant, (now) => {
+      const { phase, tone } = now.state;
+      if (phase === "filtering" && JSON.stringify(now.state.filters) !== filters) {
+        const taken = before - there(last);
+        steps.push(`${last.toFixed(1)} Hz ${before.toFixed(1)} to ${there(last).toFixed(1)} dB`);
+        if (before > -9) expect(taken, steps.join("; ")).toBeGreaterThan(2);
+      }
+      filters = JSON.stringify(now.state.filters);
+      if (tone !== undefined) [before, last] = [there(tone), tone];
+      return finished(now);
+    });
+    expect(steps.length).toBeGreaterThan(2);
+  }, 60_000);
+
+  it.each([[1000, 6], [193, 6], [2500, 6], [1000, 1]])("a second narrow filter where one is not deep enough, a wider one only without a free band: %i Hz, up to %i filters", async (frequency, maxFilters) => {
+    const equalizer = equalizerOf(profile, 0) ?? (undefined as never);
+    const flat = Array.from({ length: equalizer.count }, (_, n) => ({ path: `${equalizer.path}.${n}`, values: { gain: 0 } }));
+    const at = await rig(profile, { changes: flat, modes: [{ input: 0, frequency, marginDb: -5, loopMs: 14 }] });
+    const assistant = begin(at, { inputs: [0], maxFilters, goal: { kind: "reserve", db: 9 } });
+    await run(assistant);
+    const { filters, outcome } = assistant.state;
+    const shown = JSON.stringify(filters);
+    if (maxFilters === 1) {
+      expect(outcome, shown).toBe("no-help");
+      expect(filters).toHaveLength(1);
+      expect(filters[0]?.q).toBeLessThan(10);
+      return;
+    }
+    expect(outcome, shown).toBe("reached");
+    expect(filters, shown).toHaveLength(2);
+    for (const { tones } of filters) expect(tones, shown).toHaveLength(1);
+    const together = filters.reduce((db, filter) => db + cutAt(filter, frequency), 0);
+    expect(together, shown).toBeLessThan(-13);
+    expect(together, shown).toBeGreaterThan(-18.3);
+    for (const { q } of filters) expect(q, shown).toBeGreaterThan(15);
+  }, 60_000);
+
+  it("several filters at one place take 18 dB at the most", async () => {
+    // a room in which every filter does half of what it should
+    const strip = profile.topology.inputs[0] ?? (undefined as never);
+    const at = await rig(profile, {
+      modes: [{ input: 0, frequency: 1000, marginDb: -5, loopMs: 14 }],
+      filters: (view, input, frequency) => curveParts(strip, view, `in.${input}`).reduce((sum, part) => sum + part.response(frequency), 0) / 2,
+    });
+    const assistant = begin(at, { inputs: [0], goal: { kind: "reserve", db: 9 } });
+    let deepest = 0;
+    await run(assistant, (now) => {
+      for (const at of [990, 1000, 1010]) deepest = Math.min(deepest, now.state.filters.reduce((db, filter) => db + cutAt(filter, at), 0));
+      return finished(now);
+    });
+    expect(assistant.state.outcome, JSON.stringify(assistant.state.filters)).toBe("no-help");
+    expect(deepest).toBeLessThan(-16);
+    expect(deepest).toBeGreaterThan(-18.3);
+  }, 60_000);
+
+  it("one band brings each tone down far enough", () => {
+    const equalizer = equalizerOf(profile, 0) ?? (undefined as never);
+    for (const [low, high] of [[200, 206], [1000, 1050], [6000, 6700]] as const) {
+      for (const [a, b] of [[-3, -3], [-3, -6]] as const) {
+        const shape = joined([{ frequency: low, db: a }, { frequency: high, db: b }], 30, equalizer);
+        if (shape === undefined) throw new Error(`nothing for ${low} and ${high}`);
+        expect(cutAt(shape, low)).toBeLessThanOrEqual(a + 0.2);
+        expect(cutAt(shape, high)).toBeLessThanOrEqual(b + 0.2);
+        expect(shape.gain).toBeGreaterThanOrEqual(-12);
+        expect(shape.q).toBeGreaterThanOrEqual(5.9);
+      }
+    }
+    expect(joined([{ frequency: 1000, db: -9 }, { frequency: 1600, db: -9 }], 30, equalizer)).toBeUndefined();
+  });
+
+  it("as much as possible: stays within what the sound allows, ends quiet, and gives music no more than speech", async () => {
+    // one frequency that gets worse and worse, and others to fill up
+    const modes = [500, 520, 545, 1500, 1560, 2500, 2600].map((frequency, n) => ({ input: 0, frequency, marginDb: 1.5 + 0.8 * n, loopMs: 14 }));
+    const reserves: number[] = [];
+    for (const sound of ["speech", "music"] as const satisfies readonly Sound[]) {
+      const at = await rig(profile, { modes });
+      const assistant = begin(at, { inputs: [0], maxFilters: 8, goal: { kind: "most", sound } });
+      await run(assistant, (now) => {
+        expect(spares(now.state.filters, sound)).toBe(true);
+        return finished(now);
+      });
+      const { outcome, quietAt } = assistant.state;
+      expect(["tone-limit", "bands-used", ...(sound === "speech" ? ["reached"] : [])]).toContain(outcome);
+      expect(quietAt).toBeGreaterThanOrEqual(1);
+      expect(quietAt).toBeLessThanOrEqual(outcome === "reached" ? 12 : 11.5);
+      reserves.push(quietAt ?? 0);
+      expect(gains(at.session.view)).toEqual(gains(at.start));
+      // what was promised holds, but for the half dB in which a tone grows too slowly to be noticed
+      expect(at.session.change([0, 1, 2, 3, 4, 5].map((n) => ({ path: `out.${n}.gain`, values: { gain: Number(gains(at.start)[n]) + (quietAt ?? 0) - 0.5 } })))).toEqual({ ok: true });
+      for (let n = 0; n < 40; n += 1) {
+        await vi.advanceTimersByTimeAsync(250);
+        at.room.newest(0, 1024);
+      }
+      expect(Math.max(...at.room.tones)).toBeLessThan(-60);
+    }
+    expect(reserves[1]).toBeLessThanOrEqual(reserves[0] ?? 0);
   }, 60_000);
 
   it("suits, and says what a run would change", async () => {
@@ -232,6 +420,15 @@ describe("ways out", () => {
     expect(assistant.state.filters.filter(({ input }) => input === 0)).toHaveLength(1);
     expect(gains(at.session.view)).toEqual(gains(at.start));
   }, 30_000);
+  it("no more bands, with as much as possible wanted: proves the level just below", async () => {
+    const at = await rig(dsp206, { modes: [[900, 1.5], [3000, 3.5]].map(([frequency = 0, marginDb = 0]) => ({ input: 0, frequency, marginDb, loopMs: 14 })) });
+    const assistant = begin(at, { inputs: [0], maxFilters: 1, goal: { kind: "most", sound: "speech" } });
+    await run(assistant);
+    expect(assistant.state.outcome).toBe("bands-used");
+    expect(assistant.state.quietAt).toBeGreaterThanOrEqual(2);
+    expect(assistant.state.filters).toHaveLength(1);
+    expect(gains(at.session.view)).toEqual(gains(at.start));
+  }, 30_000);
   it("a tone grows whatever the outputs do: the inputs are muted", async () => {
     let from: number | undefined;
     const at = await rig(dsp206, { modes: [], extra: (_, seconds) => (from === undefined ? 0 : 10 ** (Math.min(-6, -80 + 14 * (seconds - from)) / 20) * Math.sin(2 * Math.PI * 900 * seconds)) });
@@ -275,6 +472,27 @@ describe("after a lost link", () => {
   });
 });
 
+describe("the order of the filters", () => {
+  const equalizer = equalizerOf(dsp206, 0) ?? (undefined as never);
+  const filter = (frequency: number, n: number) => ({ input: 0, path: `${equalizer.path}.${n}`, frequency, q: 20, gain: -3, tones: [{ frequency, db: -3 }] });
+  const state = (bands: readonly { frequency: number; gain?: number; bypassed?: boolean }[]): CanonicalState =>
+    Object.fromEntries(Array.from({ length: equalizer.count }, (_, n) => [`${equalizer.path}.${n}`, { type: "peak", q: 1, gain: 0, frequency: 1000, bypassed: false, ...bands[n] }]));
+  const placesOf = (frequencies: readonly number[], bands: Parameters<typeof state>[0]) =>
+    inOrder(frequencies.map(filter), state(bands), equalizer).map(({ path, frequency }) => [Number(path.split(".").at(-1)), frequency]);
+  it("rises from the first band where all stand at the same frequency", () => {
+    expect(placesOf([4000, 300, 900], [])).toEqual([[0, 300], [1, 900], [2, 4000]]);
+  });
+  it("goes around the bands in use", () => {
+    expect(placesOf([4000, 300], [{ frequency: 1000 }, { frequency: 1000 }, { frequency: 2500, gain: -4 }])).toEqual([[0, 300], [3, 4000]]);
+  });
+  it("prefers the band that stood near the frequency", () => {
+    expect(placesOf([4100, 260], [{ frequency: 60 }, { frequency: 250 }, { frequency: 1000 }, { frequency: 4000 }, { frequency: 12000 }])).toEqual([[1, 260], [3, 4100]]);
+  });
+  it("leaves a band that was switched off alone as long as others are free", () => {
+    expect(placesOf([300, 900], [{ frequency: 300, gain: -6, bypassed: true }])).toEqual([[1, 300], [2, 900]]);
+  });
+});
+
 describe("judgement", () => {
   it("spares a held note and still finds the feedback", async () => {
     const at = await rig(dsp206, { modes: ONE, extra: (channel, seconds) => (channel === 0 && seconds > 6 && seconds < 14 ? 0.03 * Math.sin(2 * Math.PI * 700 * seconds) : 0) });
@@ -282,8 +500,19 @@ describe("judgement", () => {
     await run(assistant);
     expect(assistant.state.outcome).toBe("reached");
     expect(assistant.state.spared).toBeGreaterThan(0);
-    expect(assistant.state.filters.every(({ frequency }) => Math.abs(frequency / 2517 - 1) < 0.02)).toBe(true);
+    expect(assistant.state.filters.every(({ frequency }) => Math.abs(frequency / 6120 - 1) < 0.02)).toBe(true);
   }, 30_000);
+  it.each([3, 6])("finds feedback that grows slowly, because the sound is delayed on its way, with %i dB wanted", async (reserveDb) => {
+    const at = await rig(dsp206, { modes: [{ input: 0, frequency: 1000, marginDb: 1.6, loopMs: 140 }] });
+    // 6 dB a second at the most when 3 dB are wanted: a tenth of what a short way makes
+    const skirt = curveParts(dsp206.topology.inputs[0] ?? (undefined as never), at.start, "in.0").reduce((sum, part) => sum + part.response(1000), 0);
+    expect((3 - 1.6 + skirt) / 0.14).toBeLessThan(8);
+    const assistant = begin(at, { goal: { kind: "reserve", db: reserveDb }, inputs: [0] });
+    await run(assistant);
+    expect(assistant.state.outcome).toBe("reached");
+    expect(assistant.state.filters).toHaveLength(1);
+    expect(at.room.tones[0]).toBeLessThan(-30);
+  }, 60_000);
   it("sets nothing in a room that does not ring", async () => {
     const at = await rig(dsp206, { modes: [] });
     const assistant = begin(at);
@@ -292,10 +521,30 @@ describe("judgement", () => {
     expect(at.session.view).toEqual(at.start);
   });
   it("copes with a room that rings at the start level already", async () => {
-    const at = await rig(dsp206, { modes: [{ input: 0, frequency: 1000, marginDb: -1, loopMs: 15 }] });
+    const at = await rig(dsp206, { modes: [{ input: 0, frequency: 1000, marginDb: -2, loopMs: 15 }] });
     const assistant = begin(at);
     await run(assistant);
     expect(assistant.state).toMatchObject({ outcome: "reached", limitBefore: 0 });
+    expect(gains(at.session.view)).toEqual(gains(at.start));
+  }, 30_000);
+  it("moves the filters with the outputs lowered where the room rang at the start level", async () => {
+    const at = await rig(dsp206, { modes: [{ input: 0, frequency: 5000, marginDb: -2, loopMs: 15 }, { input: 0, frequency: 400, marginDb: 2, loopMs: 15 }] });
+    const assistant = begin(at);
+    const bandsNow = () => JSON.stringify(bandsOf(dsp206, at.session.view, 0));
+    let [last, moved] = ["", 0];
+    await run(assistant, (now) => {
+      if (now.state.phase === "returning") {
+        if (last !== "" && last !== bandsNow()) {
+          moved += 1;
+          expect(now.state.raiseDb).toBe(-6);
+        }
+        last = bandsNow();
+      }
+      return finished(now);
+    });
+    expect(moved).toBe(1);
+    expect(assistant.state.outcome).toBe("reached");
+    expect(gains(at.session.view)).toEqual(gains(at.start));
   }, 30_000);
   it("switches from the graphic to the parametric equalizer, pauses the unit's own search, and says so before", async () => {
     const at = await rig(i2600, {
@@ -335,6 +584,6 @@ describe("in the room", () => {
     await run(assistant);
     expect(assistant.state).toMatchObject({ outcome: "reached", spared: 0 });
     expect(assistant.state.filters.length).toBeGreaterThan(0);
-    expect(assistant.state.filters.every(({ frequency }) => Math.abs(frequency / 2517 - 1) < 0.02)).toBe(true);
+    expect(assistant.state.filters.every(({ frequency }) => Math.abs(frequency / 6120 - 1) < 0.02)).toBe(true);
   }, 30_000);
 });

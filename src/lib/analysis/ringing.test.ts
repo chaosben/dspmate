@@ -42,6 +42,12 @@ describe("feedback is found", () => {
     expect(Math.abs((first?.frequency ?? 0) / hz - 1)).toBeLessThan(hz < 200 ? 0.02 : 0.006);
     expect(first?.db).toBeLessThan(-12);
   });
+  it.each([[125, 5], [440, 4], [1000, 6], [5200, 8]])("%d Hz growing slowly, by %d dB a second", (hz, rate) => {
+    const [first] = run(growing(hz, rate, -70), 12);
+    expect(["growing", "standing"]).toContain(first?.kind);
+    expect(Math.abs((first?.frequency ?? 0) / hz - 1)).toBeLessThan(hz < 200 ? 0.02 : 0.006);
+    expect(first?.db).toBeLessThan(-30);
+  });
   it("within a third of a second of standing out, even when it grows fast", () => {
     const [first] = run(growing(2517, 200, -70), 1);
     expect(first?.at).toBeLessThan(420);

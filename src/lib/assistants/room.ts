@@ -12,7 +12,7 @@ import { signalPaths } from "./signal-path.ts";
 export interface Mode {
   readonly input: number;
   readonly frequency: number;
-  /** How much more gain than at the start makes it ring. */
+  /** How much more gain than at the start, with a flat equalizer, makes it ring. So a unit whose filters are cleared stays quiet. */
   readonly marginDb: number;
   /** Time once around: microphone, unit, loudspeaker, air. */
   readonly loopMs: number;
@@ -20,12 +20,12 @@ export interface Mode {
 
 /** Invented. */
 export const DEMO_MODES: readonly Mode[] = [
-  { input: 0, frequency: 2517, marginDb: 1.6, loopMs: 14 },
-  { input: 0, frequency: 803, marginDb: 2.9, loopMs: 17 },
-  { input: 0, frequency: 4140, marginDb: 4.2, loopMs: 12 },
-  { input: 0, frequency: 317, marginDb: 5.4, loopMs: 21 },
-  { input: 1, frequency: 1262, marginDb: 2.2, loopMs: 15 },
-  { input: 1, frequency: 3377, marginDb: 4.8, loopMs: 13 },
+  { input: 0, frequency: 6120, marginDb: 1.2, loopMs: 14 },
+  { input: 0, frequency: 803, marginDb: 2.4, loopMs: 17 },
+  { input: 0, frequency: 4140, marginDb: 2.8, loopMs: 12 },
+  { input: 0, frequency: 317, marginDb: 3.3, loopMs: 21 },
+  { input: 1, frequency: 1262, marginDb: 1.3, loopMs: 15 },
+  { input: 1, frequency: 3377, marginDb: 2.2, loopMs: 13 },
 ];
 
 export interface RoomOptions {
@@ -95,7 +95,7 @@ export function openRoom({ profile, view, filters, modes = DEMO_MODES, extra, no
   };
   const first = view();
   const atFirst = Array.from({ length: inputs }, (_, input) => passed(first, input));
-  const threshold = present.map((mode) => amplification(first, mode) + mode.marginDb);
+  const threshold = present.map(({ input, marginDb }) => (atFirst[input] ?? 0) + marginDb);
   const levels = present.map(() => QUIET_DB);
   /** The same tones as the measurement microphone hears them: with the unit's gain, and dying away with the room. */
   const inRoom = present.map(() => QUIET_DB);
